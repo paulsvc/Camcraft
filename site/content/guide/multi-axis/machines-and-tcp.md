@@ -102,3 +102,6 @@ program and after a tool change, so an A0 section writes no A word even
 though the table may stand elsewhere. Until that is fixed, start every program
 and every tool with an operation that moves A explicitly, or check the posted
 file for the missing A word.
+
+On the same indexing path, a lone A rotary stated along -X writes the
+judged sign, so the A word and the machine travel check agree.

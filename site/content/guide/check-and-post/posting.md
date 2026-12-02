@@ -129,6 +129,9 @@ path in the label. Check this path when two scripts have similar names.
   number. **First sequence number** and **Sequence number increment** still
   set the automatic numbers; an increment that is not positive, or one that
   cannot advance to a finite number, is refused.
+  A **G86** bore with the spindle in reverse (M4) is refused by name,
+  because the control restarts the spindle forward at the return level and
+  the manual shows no reverse restart. A forward G86 posts as before.
 - **LinuxCNC:** the header clears G92 offsets and states G97. In preview
   mode the probe measure check is guarded. The comment guard also finds
   active comment keywords written with spaces, and PYRELOAD.

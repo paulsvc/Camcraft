@@ -46,6 +46,16 @@ opens the copy. **Duplicate** is disabled while the editor has unapplied
 changes; apply or cancel them first. The MCP tool `duplicate_tool` copies a
 tool by name and returns the source, the new tool and its number.
 
+The **Name** field renames the tool and updates each operation that uses
+it in one undo step. The tool keeps its entity, number, definition, holder,
+cutter and component stack; a current operation stays current and a stale
+one stays stale. **Apply** runs the editor's field commands first and stops
+at the first refusal, keeping the draft and its message; a field that
+already landed stays a separate undo step. A rename is refused by name for
+an empty name, a control character, an unknown or non-tool source, the same
+name, and a name that another entity, setup, operation or machine
+reservation already uses. The MCP tool `rename_tool` uses the same command.
+
 The **Tool** tab shows the name, the tool number, the flutes, the helix
 angle, the tool material and centre cutting. It also shows the stick-out
 and the gauge length that comes from it. A clamping range check tells you

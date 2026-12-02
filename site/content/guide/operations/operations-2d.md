@@ -911,6 +911,15 @@ The cutter enters and leaves each run on the air side. Each run needs
 a model wall at the chamfer depth. Leave area-shaping **Boundary**
 settings off for open chains.
 
+A positive **Tip offset** on an open chain uses three rides for each run.
+The entry and exit caps plunge at the selected endpoints, then feed at the
+corner height along the original run through the blend distance. The
+interior band feeds at the tip height on the offset run, and rapid moves
+join the rides. Every lateral feed stays at one constant Z, so the ends
+cannot gouge the wall. A run shorter than two blend distances is refused
+before any partial path is returned. A Tip offset of 0 keeps the earlier
+path.
+
 | Tab | Setting | Default |
 |---|---|---|
 | Geometry | Chamfer width | 0.8 |
@@ -1022,6 +1031,18 @@ Drill cycle (`G81`) to one diameter of material, the chip-break Peck
 (`G73`) to four diameters, and the full-retract peck (`G83`) past that.
 Choose **Deep peck (full retract)** to get `G83` on any hole, for example
 in a gummy material that packs chips.
+
+**Break-through** is the depth that a through hole runs past its floor.
+The note names the field and the drill point apart: for a full-diameter
+drill it reads "through holes run 2.803 mm past the part bottom
+(Break-through 1.000 mm from the full diameter, plus the 1.803 mm drill
+point), the deepest to Z-2.803". **Break-through from** chooses whether the
+value measures from the tip or from the full diameter. The choice is
+disabled, with the reason on hover, where it has no effect: a lathe's
+axial drill, a stated Bottom, no through hole in the list, a Spot, Tap,
+Floating tap or Ream cycle, or a tool with no point cone for the cycle
+(for example a tap, a boring bar or an end mill in Auto, or a 180 degree
+drill).
 
 A cross drill can use a reduced-fidelity model when its mesh error leaves
 a positive verification tolerance. CamCraft increases the required

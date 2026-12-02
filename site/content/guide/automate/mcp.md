@@ -348,6 +348,8 @@ option fields. The options include `skip_stops`, `per_op`, `threading`
 `detect_holes` reports holes it does not create in its `skipped` field.
 Read that field before assuming that every detected hole became an
 operation. A refused Bore is not silently replaced by Drill.
+`detect_pockets` lists a slot whose floor has holes through it, also when
+a hole is tangent to the slot wall.
 
 ### Post scripts
 
@@ -371,7 +373,12 @@ existing file is replaced only with `"overwrite": true`. In a live app
 session, the app asks you before `save_post_script` and `select_post`.
 A headless server (`camcraft-cli mcp`) refuses `save_post_script` unless
 you start it with `--allow-post-save`. A post script decides the G-code,
-and no check reads its text.
+and no check reads its text. The document preview runs the same post gate
+as `post`: a program that `post` blocks is refused with the same text and
+returns no program, and engine warnings return `ok: false` with no
+program. A sample preview keeps its program with warnings. The preview
+groups the streams by machine, as `post` does with an explicit script, so
+a stop between setups appears where it will post.
 
 ### Agie nominal inspection
 
