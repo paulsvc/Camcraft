@@ -38,6 +38,14 @@ choose **Apply**. A geometry and catalog edit is one undo step. The window
 keeps its own draft; typing there does not overwrite a separate Properties
 draft. Selecting a tool in the window does not retarget Properties.
 
+**Duplicate** in the editor footer copies the tool that is applied: its
+definition and cutting data, its holder body, its stick-out, its drawn
+cutter and its component stack. The copy gets a free name (`EM (2)`, then
+`EM (3)`) and the next free tool number, in one undo step, and the window
+opens the copy. **Duplicate** is disabled while the editor has unapplied
+changes; apply or cancel them first. The MCP tool `duplicate_tool` copies a
+tool by name and returns the source, the new tool and its number.
+
 The **Tool** tab shows the name, the tool number, the flutes, the helix
 angle, the tool material and centre cutting. It also shows the stick-out
 and the gauge length that comes from it. A clamping range check tells you
@@ -313,6 +321,32 @@ holders and starter tools. **Save to My library** adds a component to it.
 A change in the library goes into a project only when you choose **Sync
 from library**, which is one undo step. Opening a project never applies a
 library change by itself.
+
+**Convert to components…** in the tool list header turns standalone
+document tools into component stacks. The window shows one preview row for
+each tool: the proposed stack and a result.
+
+- **Same:** the stack gives the same tool record, gauge length and holder
+  outline. These rows start ticked.
+- **Different:** the stack gives other values, and the row lists each one,
+  for example a longer shank or a wider holder outline. Tick a row to
+  convert it; **Select every row that converts** also ticks these.
+- **No match:** the row names the reason and cannot be ticked. For example:
+  no holder, no collet for the shank, a lathe tool, a stack that a
+  tool-change law refuses, or a holder outline narrower than the library
+  holder anywhere.
+
+**Convert selected** lands the ticked rows in one undo step. A `no match`
+row that is named refuses the whole command and changes nothing. The
+preview is computed on open, on **Refresh** and after a convert. If the
+history moves after the preview, **Convert selected** is disabled until
+**Refresh**.
+
+A converted tool keeps the library holder as a built-in holder component,
+so a later change of the library holder reaches it only through a sync of
+that component. The MCP tool `convert_tools_to_components` returns the same
+preview with `dry_run: true`; without `tools` it converts only the `same`
+rows.
 
 Agents use the same commands through `list_tool_components` and the other
 tools of [MCP](@/guide/automate/mcp.md).

@@ -72,6 +72,27 @@ states a direction off Z) and does the following:
 A refused tilt is a counted warning that blocks the post, so it cannot slip
 into a file silently.
 
+### Rotary direction and the posted angle
+
+A machine file states each rotary's direction. `tool_rh` means that the tool
+turns about the axis, relative to the work. `table_rh` means that the work
+turns about the axis. The two rotations have opposite signs.
+
+The Fanuc and Doosan DNM posts, the two G43.4 paths, resolve one convention
+for each axis: the axis's own setting first, then the machine's setting,
+then `tool_rh`. They write the angle for that convention, so a `table_rh`
+rotary gets the opposite word from a `tool_rh` one. For example, a pose of
+A30 on a `table_rh` table posts `A-30.`.
+
+The machine check reads the same signed angle before it compares the angle
+with the rotary's travel, so an asymmetric travel window is judged on the
+side that the machine uses. On a machine whose only rotary is about X, the
+stated axis direction applies first, then the convention.
+
+A machine that states no direction keeps the earlier output byte for byte.
+The lone-X refusal stays in both posts; its message now names the axis
+direction and the sign convention apart.
+
 ### When your control has no TCP
 
 If the control has no TCP, use only indexed work (3+1 or 3+2) with a post that

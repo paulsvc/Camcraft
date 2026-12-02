@@ -296,6 +296,19 @@ time. The current, authoritative tool list is whatever the client's
 types and defaults; `list_tool_catalog` and `list_holder_library` return the
 built-in tools and holders an agent can add.
 
+`add_hole_pattern` makes a Drill, Bore or Thread operation from numbers,
+with no model. The holes are a point list, a line (start, pitch, count,
+angle), a grid (start, X and Y pitch, counts, angle) or a full or partial
+bolt-hole circle (centre, diameter, count, start angle, and a pitch or a
+span). Give `diameter`, `depth` and `through`; `params` patches the other
+fields, but not `holes`. The holes start at the stock top unless `top` says
+otherwise. An optional `spot` adds a spot-drill operation on the same
+holes, ahead of the main one, and the two operations are one undo step. A
+hole outside the stock footprint is made with a warning that names it. A
+count of 0, a pitch or diameter of 0 or less, two holes on one place, a
+partial circle that closes on itself and more than 10,000 holes are refused
+by name. With no stock and no `top`, the tool refuses by name.
+
 ### Tool reference and local-model prompt
 
 `camcraft-cli mcp reference` prints a Markdown table of every tool, with its
@@ -478,6 +491,15 @@ CamCraft window, a `git pull` or a colleague in a shared folder wrote it.
 The error names the file. Save to a different path, or call the tool again
 with `overwrite: true` to replace the file. In the window, Save shows a
 prompt for the same case.
+
+A parameter patch that is tagged with the operation kind is refused, and
+the refusal ends with a corrected call, for example
+`Corrected call: edit_operation {"name":"Face1","params":{"stepover":5}}`.
+The corrected call keeps the operation name and every inner value, and its
+`params` object holds the fields without the kind wrapper. The tool's own
+parser and checks accept that call. The refusal is a suggestion only:
+nothing runs until you send it. A flat edit, an unknown field, a mismatched
+kind and an invalid value keep their own refusal.
 
 ## Safety
 

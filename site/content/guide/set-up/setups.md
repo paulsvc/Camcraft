@@ -85,6 +85,33 @@ later. A build that reads only version 70 or earlier refuses a newer file
 instead of opening the setup without its profiles. Keep an older copy
 when you need to return to an older build.
 
+## Quick ops
+
+The **Stock** page has a **Quick op** group. It makes a stock profile from
+dimensions, with no DXF drawing and no model. Choose **Profile shape**,
+then give its dimensions:
+
+- **Rectangle:** **Width (X)**, **Height (Y)** and **Corner radius**;
+- **Circle:** **Diameter**;
+- **Obround:** **Length** and **Width**;
+- **Polygon:** **Sides** (3 to 1000), **Measure** (**Across flats** or
+  **Across corners**) and **Polygon size**.
+
+Choose a document **Tool** and a **Depth**. **Add quick op** places the
+profile on the stock top and adds a 2D Contour on it at that depth, in one
+undo step. The button waits until a document tool exists ("Add a document
+tool on the Tools page first") and the numbers are valid.
+
+The profile row shows its dimensions. Change one and choose **Apply
+recipe**; the profile and its 2D Contour follow in one undo step, and the
+operations that use the profile go Stale. The placement rows, **Place
+profile**, **Hide profile** and **Delete profile**, work as they do for a
+DXF profile.
+
+An agent makes the same shapes with `add_sketch_recipe`, edits one with
+`edit_sketch_recipe`, and adds a profile with its 2D Contour in one step
+with `add_quick_op` (see [AI agents (MCP)](@/guide/automate/mcp.md)).
+
 ## Typed text as outline shapes
 
 Outline text makes closed letter shapes in a **TrueType** font. It is

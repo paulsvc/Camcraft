@@ -121,6 +121,14 @@ path in the label. Check this path when two scripts have similar names.
 - **Mach4:** a back-bore with a dwell of 0 posts G85. A whole-second dwell
   has a decimal point, for example `P1.`. The post writes a comment that
   states the smoothing request.
+- **Mazak:** a probe program writes its `IF[..]GOTO` branch labels from
+  N9001 up. The post keeps one set of used N numbers for the program. With
+  **Sequence numbers** on, an automatic number skips a number that a probe
+  label holds, and each probe label is written on its own line, so every
+  `GOTO` finds its target and no automatic number takes a probe label's
+  number. **First sequence number** and **Sequence number increment** still
+  set the automatic numbers; an increment that is not positive, or one that
+  cannot advance to a finite number, is refused.
 - **LinuxCNC:** the header clears G92 offsets and states G97. In preview
   mode the probe measure check is guarded. The comment guard also finds
   active comment keywords written with spaces, and PYRELOAD.
