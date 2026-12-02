@@ -68,7 +68,8 @@ rotary letters and angles.
 
 Posts: Fanuc (the default), Haas, Siemens 840D, Heidenhain, Mazak,
 Tormach PathPilot, Doosan DNM and Makera Carvera. Machine files:
-`3axis-vmc`, `vmc`, `tilthead`, the Carvera pair and the Tormach mills.
+`3axis-vmc`, `vmc`, `tilthead`, the Carvera pair, the two Makera Z1 files
+and the Tormach mills.
 To exchange tool tables with Tormach PathPilot (`.csv`) or Hurco WinMax
 (`.TCM`), see
 [Machine tool tables](@/guide/set-up/tools.md#machine-tool-tables-tormach-pathpilot-and-hurco-winmax).
@@ -102,6 +103,12 @@ A machine file can state more limits of the control. The post reads them:
 The **Fehlmann Picomax 55** file states its travel limits, rigid tapping,
 5 preset rows and tool numbers up to 254. The library also has the
 **Haas VF-2SS YT** (`haas-vf2ssyt.mch`), with -508 to 508 mm of Y travel.
+
+**Makera Z1** (`makera-z1.mch`) and **Makera Z1 Pro**
+(`makera-z1-pro.mch`) are two files on the **Makera Carvera** post. Both
+state ±200 mm in X and Y, ±100 mm in Z, a 150 W spindle up to 13000 rpm
+and an M7 air blast. The Z1 limits each axis to 1200 mm/min. The Z1 Pro
+has closed-loop steppers and ball screws, so it allows 2000 mm/min.
 
 In the browser's View controls, select **Show work envelope** to draw the
 active setup's machine travel as an outline. Mount a machine first. The
@@ -180,6 +187,17 @@ files state only the travel and the spindle that the makers publish (the
 3030-PROVer Ultra also states its 2,000 mm/min axis rate). They state no
 machine-Z retract, so the Z lift stays in the work offset, and each tool
 change is an M0 stop.
+**3040 router (FluidNC)** (`fluidnc-3040.mch`) is a generic 3040-class
+hobby router on the **FluidNC** post. It states X 300, Y 400 and Z 70 mm
+of travel, an 800 W spindle at 6000 to 24000 rpm, 2000 mm/min in X and Y
+and 800 mm/min in Z. These values are typical for the class, not a maker's
+sheet: confirm each one for the real machine. The post writes the Grbl 1.1
+words and writes drilling as plain moves. It stops for a manual tool
+change with M0, because FluidNC's M6 acts only through a tool changer or a
+tool change macro in the machine's own YAML configuration, which the post
+cannot see. Its header says that the post is not verified on a machine
+until an owner reports a clean dry run. The file states no machine-Z
+retract and assumes no homing, so the Z lift stays in the work offset.
 **grblHAL 3-axis** and
 **TinyG 3-axis** are generic controller examples. Check their travel,
 spindle and retract settings against your actual machine before use. For a

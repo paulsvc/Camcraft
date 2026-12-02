@@ -34,7 +34,7 @@ or machine configuration. Check its travel, tools and clearance before use.
 | Grbl 1.1 | `grbl.cps` | Grbl 1.1 | `grbl-3axis.mch` |
 | FluidNC | `fluidnc.cps` | FluidNC; not verified on a machine | `fluidnc-3040.mch` (typical 3040 router values; confirm them for your machine) |
 | Doosan DNM | `doosan-dnm.cps` | Fanuc 0i/31i-M on Doosan DNM | `doosan-dnm-3axis.mch`, `doosan-dnm.mch` |
-| Makera Carvera | `carvera.cps` | Makera Carvera | `makera-carvera.mch`, `makera-carvera-air.mch`, `makera-z1.mch` |
+| Makera Carvera | `carvera.cps` | Makera Carvera | `makera-carvera.mch`, `makera-carvera-air.mch`, `makera-z1.mch`, `makera-z1-pro.mch` |
 | Mach4 | `mach4.cps` | Mach4 Mill | None dedicated |
 | RichAuto DSP A11 | `richauto.cps` | RichAuto DSP A11 router | None dedicated |
 | Mach3 | `mach3.cps` | Mach3 Mill | Mach3-era templates: `tormach-pcnc770.mch`, `tormach-pcnc770-s3.mch`, `tormach-pcnc1100-s1.mch`, `tormach-pcnc1100-s2.mch`, `tormach-pcnc1100-s3.mch`; select the post manually and check the installed control |

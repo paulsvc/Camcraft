@@ -90,6 +90,16 @@ For a machine-default holder you have not changed, it includes the
 conservative parameter-cylinder floor that the checks use. The 3D body
 view appears while a Pick button is armed for a tip or axis pick.
 
+The 3D view cuts flutes into each kind that has a cutting part: end mill,
+ball nose, bull nose, chamfer, twist drill, tap, both thread mills, T-slot,
+keyseat, dovetail, lollipop and form mill. A tool with no flute count draws
+no flutes. A drill with no count draws two flutes at a 30 degree helix, and
+a tap with no count draws three straight flutes; neither writes a count to
+the tool. The flutes, the shank and the holder take the theme inks
+`tool_model_flute`, `tool_model_shank` and `tool_model_holder`. The preview
+is a 96-facet revolve. The collision and body meshes do not change, and a
+still frame rebuilds nothing.
+
 A **Waterjet nozzle** is a tool kind for waterjet machines (see
 [Machine types](@/guide/check-and-post/machines.md)).
 
@@ -203,6 +213,22 @@ in a form: taper, clamp, clamping range, gauge length and diameters. A
 drawing shows the spindle nose and the shank range. **Apply** updates
 each tool that uses the holder in one undo step. CamCraft refuses an edit
 that breaks the fit of a tool, and names the tool.
+
+The field **Body diameter** is the steel below the flange. The read-only
+**Largest diameter** is the widest point of the whole outline, the same
+value that the drawing shows. A shrink-fit holder whose body the flange
+envelope covers opens in the generic component editor instead: the form
+cannot show that body, so it never writes a smaller one. The MCP tool
+`edit_user_holder` refuses such a holder by name.
+
+**Export…** writes the document's user holders to a holder file
+(`.camcomponents`). **Import…** adds each holder of such a file as a user
+holder, in one undo step. A built-in holder is not exported, and a
+document with no user holder is refused. An imported holder keeps its file
+id when that id is free; otherwise it gets a new user id, as **Copy as
+user holder** does. A file that is not correct is refused by name, and the
+document does not change. The same two actions are the MCP tools
+`export_holders` and `import_holders`.
 
 Check the dimensions against the real assembly. A library entry does not
 measure the holder installed on your machine.

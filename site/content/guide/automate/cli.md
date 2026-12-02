@@ -144,6 +144,60 @@ $ echo $?
 0
 ```
 
+## Judge a posted program without a window
+
+`camcraft-sim` is a second headless binary. It reads no project: it judges a
+posted program against the facts around it. Build it with
+`cargo build --release -p camcraft-simview --bin camcraft-sim`; the binary is
+`target/release/camcraft-sim`.
+
+```text
+camcraft-sim check <file.nc> --stock <box> --tools <T map>
+                   (--post <file.cps> | --dialect <name>)
+                   [--machine <file.mch>] [--wcs G54=x,y,z]...
+                   [--fixture <box>]... [--cell <mm>] [--start x,y,z]
+                   [--passive-m <M codes>]
+```
+
+- `<box>` is `x0,y0,z0,x1,y1,z1` in millimetres, in the frame of the
+  program's first work offset.
+- `<T map>` is `T1=6,T2=10:ball,T3=8:flute=20:holder=40x50:shank=8x30`:
+  the diameter, then the optional words `ball`, `flute=`,
+  `shank=<diameter>x<length>` and `holder=<diameter>x<length>`.
+- `--post` reads the post's manifest for the dialect, the units, the work
+  offsets and the kinds that it serves. `--dialect` names one directly:
+  `rs274`, `fanuc`, `haas`, `tormach`, `grblhal`, `tinyg` or `carvera`.
+- `--machine` adds the travel limits and the generated machine model.
+- `--wcs G54=x,y,z` gives the machine position of a work offset. Give one
+  for each offset that the program uses.
+- `--fixture <box>` adds a fixture box, in the frame of the stock.
+- `--cell <mm>` sets the stock grid cell. The default comes from the
+  smallest tool.
+- `--start x,y,z` gives the tool tip before the first move, in the frame of
+  its work offset. Exit 0 needs it.
+- `--passive-m 10,11` keeps machine M codes that move no axis, such as a
+  clamp or a door. A code that the parser reads is refused.
+
+The run judges six checks: the post's machine kind and units, a rapid
+through the material that is left, the shank and holder bands, the
+fixtures, the machine limits, and the spindle side against the work side of
+the machine model at the stated work offset. Each finding names its NC
+line.
+
+| Code | Meaning |
+|---|---|
+| 0 | each check ran and passed; this needs `--start` |
+| 1 | bad input: a file that cannot be read, a malformed value, a word that the reader refuses |
+| 2 | a check failed |
+| 3 | one or more checks were not judged, and each is named |
+
+Code 2 wins over code 3. A `.camtools` library is not read yet: give the T
+map.
+
+`camcraft-sim cl <file.cl> <x0> <y0> <z0> <x1> <y1> <z1> <tool-diameter>`
+is the older headless stock simulation of a CLFile. It keeps its arguments,
+output and exit codes.
+
 ## Run a script
 
 `script` runs a JavaScript job through the `cam` verbs (typed in
