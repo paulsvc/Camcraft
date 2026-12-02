@@ -112,6 +112,25 @@ An agent makes the same shapes with `add_sketch_recipe`, edits one with
 `edit_sketch_recipe`, and adds a profile with its 2D Contour in one step
 with `add_quick_op` (see [AI agents (MCP)](@/guide/automate/mcp.md)).
 
+## Face to size
+
+The **Stock** page has a **Face to size** group. It sets a box stock and
+adds a Face in one undo step. Choose the facing **Tool**, then give:
+
+- **Block length (X)**, **Block width (Y)** and **Block height (Z)**, with
+  **Set the stock to this box** ticked, to make that stock; the box top is
+  the **Top Z**;
+- **Top Z** and **Final Z**, in program Z;
+- **Depth per pass**, **Stepover**, **Climb cut**, **Feed** and **Plunge
+  feed**.
+
+**Add face to size** creates the stock when you asked for it, adds the
+Face and selects it. One undo removes both. The command adds the placed
+work offset's Z and stores fixed world heights. It refuses an invalid
+number, a missing stock or tool, a stepover that is too large, a top below
+the stock top, and a final Z at or below the stock bottom; each message
+names the input. The MCP tool `face_to_size` runs the same command.
+
 ## Typed text as outline shapes
 
 Outline text makes closed letter shapes in a **TrueType** font. It is

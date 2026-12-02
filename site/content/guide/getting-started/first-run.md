@@ -25,6 +25,11 @@ reason on the status line. For real work, install a
 Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
 (Cmd+N, Cmd+Shift+O and so on): CamCraft binds them to the command key there.
 
+- **The menu bar** above the ribbon holds File, Edit, Setup, Operation,
+  Inspect and View. Each menu lists commands of the ribbon with the same
+  label, shortcut and enabled rule; a greyed row gives the reason on
+  hover. The Operation menu lists each kind that the machine can run, and
+  Run. Copy, Paste, Quit and Toggle projection are on the menus only.
 - **The ribbon** across the top holds the commands, in groups:
   - **File:** {{ <icon name="file-plus" /> }} **New** (Ctrl+N), {{ <icon name="folder-open" /> }} **Model** (open a mesh model, Ctrl+O), {{ <icon name="file-import" /> }} **Open** (a
     project, Ctrl+Shift+O), {{ <icon name="device-floppy" /> }} **Save** (Ctrl+S), {{ <icon name="device-floppy" /> }} **Save As** (Ctrl+Shift+S) and {{ <icon name="act-post" /> }} **Post**
@@ -55,6 +60,27 @@ why in its tooltip, for example "No tool yet - add one (Setup > Tools)" or
 
 Every keyboard shortcut and mouse gesture, for Windows, Linux and macOS, is
 on the [Keyboard and mouse](@/guide/getting-started/keyboard-and-mouse.md) page.
+
+### Fold a pane
+
+The fold arrow of a side pane's tab bar folds the pane to a title chip
+28 points wide, and the viewport takes the space. Click the chip, or the
+arrow again, to unfold it. The chip reads from top to bottom. A
+top-over-bottom pane folds to its tab bar.
+
+A folded chip keeps the state of its pane as text and a glyph, so the
+state does not depend on colour. The Browser chip shows the counts of
+blocked, stale and not generated operations, or "Up to date", and the
+number of toolpath warnings. The Properties chip shows the state of the
+open operation: "Up to date", "Needs regenerate", "Not generated" or
+"Blocked", with the reason in the tooltip. A short pane shows the glyph
+alone; when even the glyph does not fit and the state needs attention, a
+warning bar is painted at the chip's foot. The text stays in the tooltip.
+
+A separator drag or a window resize does not unfold or widen a folded
+pane. The viewport never folds. A saved panel setup keeps the folds and
+each open width; a setup from an older build opens with every pane
+unfolded. **View > Reset layout** unfolds every pane.
 
 ### The start page
 
@@ -121,20 +147,29 @@ clearly in both Horizon Day and Teal Night. Browser rows, their eye
 toggles and context-menu rows carry accessibility labels, so a screen
 reader or an automated test can name them.
 
-### Line width and anti-aliasing
+### The Settings window
 
-The viewport's **Display** button opens a menu whose **Graphics** group
-sets how the viewport draws:
+The **Settings** button in the ribbon's top band and **File > Settings…**
+open one Settings window. Each choice applies at once and is kept for the
+next start. Each section that holds a setting has **Reset to defaults**.
 
-- **Line width** (1, 1.5, 2 or 3 pt; 1.5 is the default) sets the width of
-  toolpaths, height planes, outlines and axes. These lines always have
-  smooth edges.
-- **Anti-aliasing** (Off, 2x or 4x; 4x is the default) smooths the edges
-  of models and stock. 4x uses the most graphics memory; turn it down on
-  a slow integrated graphics chip. A count that the graphics device does
-  not offer is shown, but cannot be chosen.
+- **Appearance:** the theme and the colour-vision mode, the same choices
+  as the Theme door.
+- **Graphics:** **Line width** (1, 1.5, 2 or 3 pt; 1.5 is the default)
+  sets the width of toolpaths, height planes, outlines and axes; these
+  lines always have smooth edges. **Anti-aliasing** (Off, 2x or 4x; 4x is
+  the default) smooths the edges of models and stock. 4x uses the most
+  graphics memory; turn it down on a slow integrated graphics chip. A
+  count that the graphics device does not offer is shown, but cannot be
+  chosen. **Reset to defaults** uses 4x when the device offers it,
+  otherwise the highest count that it offers.
+- **Graphics device:** read-only. It names the adapter and the backend from
+  the startup GPU line, and the sample counts that the device offers.
+- **Updates:** **Check for updates**.
 
-Both choices are kept for the next start.
+The viewport's **Display** button keeps the quick view toggles: the grid,
+the origin axes, the projection, the quality presets and the shading
+switches. Line width and anti-aliasing are in Settings.
 
 ## A first toolpath
 

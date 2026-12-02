@@ -300,7 +300,12 @@ In the Tool library window:
   parts that fit the selected part.
 - The component editor edits the name, the insert code and the holder
   gauge length. Its **Apply** updates each tool that is built from the
-  part, in one undo step.
+  part, in one undo step. The generic component editor refuses a gauge
+  length edit by name when the holder's outline does not show the body
+  that the edit would lengthen or shorten: a shrink chuck whose body the
+  flange envelope covers, or a user holder whose outline carries a library
+  name but a wider hidden body. It never draws the library body over wider
+  steel. An edit that the outline can show keeps its one undo step.
 
 Multi-seat indexable face mills and end mills take their whole tool record
 from the document's components: flutes, flute length, centre cutting,

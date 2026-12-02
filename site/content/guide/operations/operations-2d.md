@@ -178,6 +178,16 @@ CamCraft refuses an open run whose air side changes or whose offset cuts
 the kept part. A part-source run with no part material beside it keeps a
 centreline ride and the path notes say so.
 
+An open run on a DXF sketch chain takes a **start point** pick. A pick
+that is exactly the chain's natural centerline endpoint is accepted: a
+climb cut starts from the first stored point and a conventional cut from
+the last, and the pick neither shifts, trims nor reverses the run. Every
+automatic move stays the same. A pick in the interior, at the opposite
+end, or near but not on the endpoint is refused by name. A start point is
+also refused on an offset or extended open boundary, on more than one
+selected sketch chain, on a part or stock source that cannot prove the
+endpoint mapping, and on a tilted contour.
+
 On **Passes**, turn on **Arc turns at corners** to round corners that
 turn toward air. Corners that turn toward the part stay sharp, and the
 path notes identify them. **Arc radius = tool radius** is the automatic
