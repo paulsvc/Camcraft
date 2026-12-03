@@ -245,9 +245,24 @@ deficit still holds the post. The acknowledgment is available through MCP:
 `set_raw_stock_only` with `report_inherited_deficits`. It lasts for the
 session only; opening the project clears it and keeps the mark.
 
-A program of touch probes only, or of a torch or a wire, is judged on the
-setup it runs in. It is refused by name when the stock walk cannot carry
-its stock across setups.
+The acknowledgment has a narrow scope. It reports the unchanged deficits
+only for one upright setup on the column stock engine. It does not clear
+them in these cases:
+
+- the stock walk spans more than one setup;
+- a planned operation uses an undercut cutter;
+- the program has a torch: the torch removes material that the column
+  stock never sees;
+- a touch probe runs in another setup.
+
+A wire program never reads the note. The stock simulation refuses a wire
+cut in every case and names the wire laws, because the wire laws verify it.
+
+A program of touch probes or torches alone cuts nothing, so its operations
+judge no stock. The stock walk judges that program, and the post refuses it
+by name when the walk cannot carry its stock across setups.
+
+Outside that scope the full gouge check stays in force.
 
 ## Machines
 
