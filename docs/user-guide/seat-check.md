@@ -45,7 +45,9 @@ In these cases the check says nothing, also when the grip is small:
 The check can also warn where the grip is good. One such case is **a part that
 stands on many thin fins**, as a cooler, on the top of a block or a plate. The warning gives the
 thickness of one fin, and not what all fins hold. Look at how far apart the fins
-stand.
+stand. Another is **thin ribs on a stock model with a loose piece beside it**: a
+rib that is thinner than the check's grid can be left out, and the warning then
+gives too short a length, or warns where the grip is good.
 
 A stock model that is **inside out** (its facets look inward) warns that the
 length of the grip is not known, also on a full block. Turn it right and import it

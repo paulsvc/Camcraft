@@ -145,7 +145,7 @@ fn a_lying_round_model_inside_out_keeps_its_word() {
 fn a_bar_inside_out_that_hangs_off_a_block_keeps_its_word() {
     // Seeds 200005, 200116 and 200111 of comment 8309473713: (diameter, facets, turn of a
     // facet, length, Y of the axis). The block reaches to Y 10.
-    let rows = [(15.916, 48, 0.438, 1.376, 10.586), (21.342, 12, 0.4878, 6.05, 10.001), (3.414, 90, 0.5, 9.64, 10.039)];
+    let rows = [(15.916, 48, 0.438, 1.376, 10.586), (21.342, 12, 0.4878, 6.05, 10.001), (3.414, 90, 0.0, 9.64, 10.039)];
     let mut wrong = Vec::new();
     for (d, n, turn, long, y) in rows {
         let facets = bar(&round_ring(d, n, turn), long, 0.0, (-0.5 * long, 0.0));

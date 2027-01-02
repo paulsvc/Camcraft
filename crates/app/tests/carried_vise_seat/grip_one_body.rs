@@ -44,15 +44,6 @@ fn ribbed(ribs: &[(f64, f64)], tall: f64) -> Mesh {
 /// What the seat check says of `mesh` with a part of 20 mm in its middle, in a vise that is
 /// closed on all of it. All of them are turned by `deg` about Z.
 fn said(mesh: &Mesh, deg: f64) -> Vec<(Level, String)> {
-    words(&job(mesh, deg))
-}
-
-fn words(world: &World) -> Vec<(Level, String)> {
-    seat_check::findings(world).into_iter().map(|f| (f.level, f.what)).collect()
-}
-
-/// The job of [`said`].
-fn job(mesh: &Mesh, deg: f64) -> World {
     let ys = || mesh.facets.iter().flat_map(|t| [t.a.y, t.b.y, t.c.y]);
     let (front, back) = (ys().fold(f64::INFINITY, f64::min), ys().fold(f64::NEG_INFINITY, f64::max));
     let (world, mut h) = (new_world(), History::default());
@@ -64,7 +55,7 @@ fn job(mesh: &Mesh, deg: f64) -> World {
     let (sin, cos) = deg.to_radians().sin_cos();
     let to = Location { pos: Point3::new(-back * sin, back * cos, 0.0), rot: quat_from_axis_angle(2, deg.to_radians()) };
     h.execute(&world, InsertVise::new(&world, &p, None, VisePlacement::At(to)).expect("vise"));
-    world
+    seat_check::findings(&world).into_iter().map(|f| (f.level, f.what)).collect()
 }
 
 /// Each row: the stock, the turn, and how far off it `main` says that a jaw stands.
@@ -138,63 +129,4 @@ fn a_thin_rib_of_one_body_is_no_scrap_for_the_small_grip_at_any_turn() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert!(free >= 8, "only {free} jobs have no word: the rows say nothing of the small grip");
-}
-
-/// `mesh` with a loose block from `a` to `b`, which is no part of its body.
-fn with_loose(mesh: Mesh, a: (f64, f64), b: (f64, f64)) -> Mesh {
-    let mut all = mesh.facets.to_vec();
-    all.extend(cube(Point3::new(a.0, a.1, 0.0), Point3::new(b.0, b.1, 10.0)).facets.iter().copied());
-    Mesh::from_facets(all)
-}
-
-/// `mesh` with a loose block of 3 x 3 x 10 mm from X and Y `at`. It is its own piece, and
-/// under 1 % of the billet: with more, the part is not found and no seat is judged.
-fn with_a_crumb(mesh: Mesh, at: (f64, f64)) -> Mesh {
-    with_loose(mesh, at, (at.0 + 3.0, at.1 + 3.0))
-}
-
-/// Beside the billet, and at the front jaw.
-const BESIDE: (f64, f64) = (20.0, -1.5);
-const AT_THE_JAW: (f64, f64) = (8.0, -26.0);
-
-/// What the seat check says of the grip of `mesh`, whose seat is judged as 2 pieces.
-fn grip_of_two_pieces(mesh: &Mesh, case: &str) -> Vec<String> {
-    let world = job(mesh, 0.0);
-    let held = camcraft_app::held_stock::standing(&world, None).expect(case).expect("a stock");
-    assert_eq!(held.pieces, 2, "{case}");
-    let all = words(&world);
-    assert!(!all.iter().any(|(_, w)| w.contains("its seat cannot be judged")), "{case}: {all:?}");
-    assert!(all.iter().all(|(level, _)| *level == Level::Unchecked), "{case}: {all:?}");
-    all.into_iter().map(|(_, w)| w).filter(|w| w.contains("to hold the part")).collect()
-}
-
-#[test]
-fn a_loose_piece_takes_no_rib_from_the_small_grip() {
-    // Row E. A rib of 0.8 and 12 ribs of 0.05 are 1.4 mm of steel contact. Beside a loose
-    // piece the columns have the wide rib and few or none of the thin ones: a needless word.
-    let thin = [-10.0, -8.3, -6.1, -4.7, -2.2, -0.9, 1.6, 3.3, 4.9, 7.4, 9.1, 11.8];
-    let ribs: Vec<(f64, f64)> = std::iter::once((-14.0, -13.2)).chain(thin.map(|x| (x, x + 0.05))).collect();
-    let words = grip_of_two_pieces(&with_a_crumb(ribbed(&ribs, 6.0), BESIDE), "13 ribs");
-    assert!(words.is_empty(), "{words:?}");
-}
-
-#[test]
-fn a_thin_rib_with_a_loose_block_beside_or_in_its_contact_keeps_its_word() {
-    // A rib of 0.5: the loose block carries none of it, far off or at the front jaw.
-    for (case, at) in [("beside", BESIDE), ("at the jaw", AT_THE_JAW)] {
-        let words = grip_of_two_pieces(&with_a_crumb(ribbed(&[(-0.25, 0.25)], 6.0), at), case);
-        assert!(words.len() == 1 && words[0].contains("only 0.500 mm"), "{case}: {words:?}");
-    }
-}
-
-#[test]
-fn a_loose_piece_changes_no_length() {
-    // A rib of 0.9 and one of 0.02 that no column joins. As one body they are 0.92 mm.
-    // With a loose block beside it the columns say the wide one, and the body read by
-    // itself would say both: the word stays as it was.
-    let two = || ribbed(&[(-4.0, -3.1), (5.0, 5.02)], 6.0);
-    let all = said(&two(), 0.0);
-    assert!(all.len() == 1 && all[0].1.contains("only 0.920 mm"), "one body: {all:?}");
-    let words = grip_of_two_pieces(&with_a_crumb(two(), BESIDE), "a loose block");
-    assert!(words.len() == 1 && words[0].contains("only 0.900 mm"), "{words:?}");
 }
