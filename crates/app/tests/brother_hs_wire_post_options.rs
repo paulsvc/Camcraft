@@ -108,3 +108,146 @@ fn brother_refuses_home_spindle_and_a_mill() {
     assert!(out.warnings.iter().any(|w| w.contains("is not declared kind wire_edm")), "{:?}", out.warnings);
     assert_eq!(cuts(&out.program), 0, "{}", out.program);
 }
+
+/// One wire section stamped with its own operation name, setup name,
+/// 1-based work offset index and XY origin.
+fn stamp_section(
+    base: &[cnc::Record],
+    op: &str,
+    setup: &str,
+    wcs: u32,
+    origin: (f64, f64),
+) -> Vec<cnc::Record> {
+    let mut out = Vec::with_capacity(base.len() + 1);
+    let mut saw_setup = false;
+    let mut saw_wcs = false;
+    let mut saw_ox = false;
+    let mut saw_oy = false;
+    for r in base {
+        match r {
+            cnc::Record::Param { name, .. } if name == "OperationName" => {
+                out.push(cnc::Record::Param { name: name.clone(), value: json!(op) });
+            }
+            cnc::Record::Param { name, .. } if name == "SetupName" => {
+                saw_setup = true;
+                out.push(cnc::Record::Param { name: name.clone(), value: json!(setup) });
+            }
+            cnc::Record::Param { name, .. } if name == "WorkOffset" => {
+                saw_wcs = true;
+                out.push(cnc::Record::Param { name: name.clone(), value: json!(wcs) });
+            }
+            cnc::Record::Param { name, .. } if name == "OriginX" => {
+                saw_ox = true;
+                out.push(cnc::Record::Param { name: name.clone(), value: json!(origin.0) });
+            }
+            cnc::Record::Param { name, .. } if name == "OriginY" => {
+                saw_oy = true;
+                out.push(cnc::Record::Param { name: name.clone(), value: json!(origin.1) });
+            }
+            cnc::Record::Section { begin: true } => {
+                if !saw_setup {
+                    out.push(cnc::Record::Param { name: "SetupName".into(), value: json!(setup) });
+                }
+                if !saw_wcs {
+                    out.push(cnc::Record::Param { name: "WorkOffset".into(), value: json!(wcs) });
+                }
+                if !saw_ox {
+                    out.push(cnc::Record::Param { name: "OriginX".into(), value: json!(origin.0) });
+                }
+                if !saw_oy {
+                    out.push(cnc::Record::Param { name: "OriginY".into(), value: json!(origin.1) });
+                }
+                out.push(r.clone());
+            }
+            other => out.push(other.clone()),
+        }
+    }
+    out
+}
+
+fn two_setup_records(
+    wcs1: u32,
+    org1: (f64, f64),
+    wcs2: u32,
+    org2: (f64, f64),
+) -> (Vec<cnc::Record>, Vec<cnc::Record>) {
+    let base = records();
+    let one = stamp_section(&base, "Punch1", "Setup1", wcs1, org1);
+    let mut both = one.clone();
+    both.extend(stamp_section(&base, "Punch2", "Setup2", wcs2, org2));
+    (one, both)
+}
+
+/// #10576: with default startPoint g92, a second work offset is refused
+/// by name, naming both setups and the Work offset word (G54..) option.
+#[test]
+fn brother_g92_refuses_a_second_work_offset_by_name() {
+    let (one, both) = two_setup_records(1, (0.0, 0.0), 2, (0.0, 0.0));
+    let single = run_with(&one, &serde_json::Value::Null);
+    assert!(single.warnings.is_empty(), "{:?}", single.warnings);
+
+    let out = run_with(&both, &serde_json::Value::Null);
+    assert!(
+        out.warnings.iter().any(|w| {
+            w.contains("Setup1")
+                && w.contains("Setup2")
+                && w.contains("G54")
+                && w.contains("G55")
+                && w.contains("Work offset word (G54..)")
+        }),
+        "expected named refusal for second work offset under g92, got: {:?}",
+        out.warnings
+    );
+    assert_eq!(cuts(&out.program), cuts(&single.program), "second setup must not cut:\n{}", out.program);
+    assert!(!out.program.contains("SETUP SETUP2"), "refused setup must not emit section header:\n{}", out.program);
+}
+
+/// #10576: two setups sharing one work offset and one zero post cleanly
+/// under default startPoint g92.
+#[test]
+fn brother_g92_allows_two_setups_on_one_work_offset_and_one_zero() {
+    let (one, both) = two_setup_records(1, (0.0, 0.0), 1, (0.0, 0.0));
+    let single = run_with(&one, &serde_json::Value::Null);
+    let out = run_with(&both, &serde_json::Value::Null);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert_eq!(count(&out.program, "G92"), 1, "{}", out.program);
+    assert_eq!(cuts(&out.program), 2 * cuts(&single.program), "{}", out.program);
+}
+
+/// #10576: startPoint work-offset emits each setup's work offset word
+/// and posts both setups without G92.
+#[test]
+fn brother_work_offset_mode_posts_two_offsets() {
+    let (one, both) = two_setup_records(1, (0.0, 0.0), 2, (0.0, 0.0));
+    let opts = json!({ "startPoint": "work-offset" });
+    let single = run_with(&one, &opts);
+    let out = run_with(&both, &opts);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let ls = lines(&out.program);
+    let g54 = ls.iter().position(|l| *l == "G54").unwrap_or_else(|| panic!("no G54 in\n{}", out.program));
+    let g55 = ls.iter().position(|l| *l == "G55").unwrap_or_else(|| panic!("no G55 in\n{}", out.program));
+    assert!(g54 < g55, "{}", out.program);
+    assert_eq!(count(&out.program, "G92"), 0, "{}", out.program);
+    assert_eq!(cuts(&out.program), 2 * cuts(&single.program), "{}", out.program);
+}
+
+/// #10576: with startPoint g92, two setups sharing one work offset word
+/// whose XY zeros differ are refused by name as well (raw streams bypass
+/// app-level posting_wcs_slot checks).
+#[test]
+fn brother_g92_refuses_same_offset_with_different_zeros() {
+    let (one, both) = two_setup_records(1, (0.0, 0.0), 1, (50.0, 0.0));
+    let single = run_with(&one, &serde_json::Value::Null);
+    let out = run_with(&both, &serde_json::Value::Null);
+    assert!(
+        out.warnings.iter().any(|w| {
+            w.contains("Setup1")
+                && w.contains("Setup2")
+                && w.contains("G54")
+                && w.contains("Work offset word (G54..)")
+        }),
+        "expected named refusal for differing zeros under g92, got: {:?}",
+        out.warnings
+    );
+    assert_eq!(cuts(&out.program), cuts(&single.program), "second setup must not cut:\n{}", out.program);
+}

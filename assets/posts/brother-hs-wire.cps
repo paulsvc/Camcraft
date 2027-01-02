@@ -74,6 +74,8 @@ var inSection = false;
 var threaded = false;
 var threadOutside = false;  // the section starts outside the stock (PARAM WireThreadOutside)
 var started = false;       // the G92 start point is written
+var firstWcs = null;       // { word, setup, x, y } of the first wire section under G92
+var wcsMismatch = false;
 var cutZ = null;
 var skim = 0;
 var skimPending = false;
@@ -116,6 +118,34 @@ function refuse(key, s) {
   msg(s);
 }
 function who() { return opName ? "operation " + opName + ": " : ""; }
+function setupLabel(name) { return name ? "setup " + name : "the unnamed setup"; }
+function originAt(x, y) { return "X" + fu(x) + " Y" + fu(y); }
+function checkG92Wcs() {
+  if (firstWcs === null) {
+    firstWcs = { word: wcsWord, setup: setupName, x: orgX, y: orgY };
+    return true;
+  }
+  if (wcsWord !== firstWcs.word) {
+    refuse(
+      "wcsg92" + opName,
+      who() + setupLabel(setupName) + " uses work offset " + (wcsWord || "none") +
+      ", but " + setupLabel(firstWcs.setup) + " uses work offset " + (firstWcs.word || "none") +
+      " - with Start point set to G92, the post writes one G92 and no work offset word; choose Start point: Work offset word (G54..) or post each setup as its own program"
+    );
+    return false;
+  }
+  if (Math.abs(orgX - firstWcs.x) > 1e-6 || Math.abs(orgY - firstWcs.y) > 1e-6) {
+    refuse(
+      "wcsg92org" + opName,
+      who() + setupLabel(setupName) + " and " + setupLabel(firstWcs.setup) +
+      " share work offset " + (wcsWord || "none") + " with different work zeros (" +
+      originAt(orgX, orgY) + " vs " + originAt(firstWcs.x, firstWcs.y) +
+      ") - with Start point set to G92, the post writes one G92 and cuts every setup in that frame; give each setup its own work offset with Start point: Work offset word (G54..) or post each setup as its own program"
+    );
+    return false;
+  }
+  return true;
+}
 // One block: the words, the explain comment if it fits, and the control's
 // two block laws - at most 128 characters, at most one M code.
 function block(words, noExplain) {
@@ -257,9 +287,14 @@ function onSection() {
   threaded = false;
   skim = 0;
   skimPending = false;
+  wcsMismatch = false;
   cutZ = null;
   if (condition === "") {
     refuse("op" + opName, who() + "is not wire EDM work (no EDM condition) - the wire post posts Wire Contour operations only");
+    return;
+  }
+  if (g92 && !checkG92Wcs()) {
+    wcsMismatch = true;
     return;
   }
   if (!conditionOk(condition)) refuse("cid" + opName, conditionRefusal(condition));
@@ -288,7 +323,7 @@ function conditionNote() {
 // the condition, offset cancelled (G40 at the threading point).
 function startCut(p) {
   if (threaded) return skimPending ? startSkim() : true;
-  if (!machineOkay || condition === "" || !conditionOk(condition)) return false;
+  if (wcsMismatch || !machineOkay || condition === "" || !conditionOk(condition)) return false;
   if (taper !== 0 || fourAxis !== "" || dialect === "angle") return false;
   if (!has(p.StartX) || !has(p.StartY)) {
     refuse("start" + opName, who() + "the path states no threading point - regenerate it");
@@ -440,6 +475,7 @@ function onSectionEnd() {
   }
   inSection = false;
   threaded = false;
+  wcsMismatch = false;
   skim = 0;
   skimPending = false;
   condition = "";
