@@ -18,6 +18,11 @@ fn bar(ring: &[(f64, f64)], long: f64, deg: f64, (x0, up): (f64, f64)) -> Vec<Tr
     turned(&lying, deg, 0.0).facets.iter().map(|t| Triangle::new(to(t.a), to(t.b), to(t.c))).collect()
 }
 
+/// `facets` with each of them turned the other way: the model is inside out.
+fn inside_out(facets: Vec<Triangle>) -> Vec<Triangle> {
+    facets.into_iter().map(|t| Triangle::new(t.a, t.c, t.b)).collect()
+}
+
 /// The words on a small grip of `facets` as the stock, on a plate of 12 x 12 in.
 fn on_a_plate(facets: Vec<Triangle>) -> Vec<String> {
     let mut j = own(false);
@@ -27,19 +32,22 @@ fn on_a_plate(facets: Vec<Triangle>) -> Vec<String> {
     seat_check::findings(&j.0).into_iter().map(|f| f.what).filter(|w| w.contains("to hold the part")).collect()
 }
 
-#[test]
-fn a_lying_round_model_is_no_small_grip() {
-    // (diameter, facets, turn of a facet, length, turn about Z, height over the plate).
-    let rows = [
+/// (diameter, facets, turn of a facet, length, turn about Z, height over the plate).
+fn lying_rows() -> [(f64, u32, f64, f64, f64, f64); 6] {
+    [
         (2.0, 12, 0.5, 15.0, 1.0, 0.0),
         (2.5, 12, 0.5, 15.0, 1.0, 0.0),
         (3.0, 12, 0.5, 5.0, 1.0, 0.0),
         (2.2, 16, 0.5, 5.0, 5.0, 0.0),
         (25.0, 24, 0.502, 15.0, 0.0, 0.0195),
         (50.0, 48, 0.505, 15.0, 0.0, 0.0195),
-    ];
+    ]
+}
+
+#[test]
+fn a_lying_round_model_is_no_small_grip() {
     let mut wrong = Vec::new();
-    for (d, n, turn, long, deg, up) in rows {
+    for (d, n, turn, long, deg, up) in lying_rows() {
         let said = on_a_plate(bar(&round_ring(d, n, turn), long, deg, (1.0, up)));
         if !said.is_empty() {
             wrong.push(format!("{d} mm of {n} facets: {said:?}"));
@@ -119,6 +127,36 @@ fn a_big_bar_that_is_rolled_a_little_and_hangs_off_a_block_says_it() {
         let all = seat_check::findings(&j.0);
         if !all.iter().any(|f| f.fixture == name && f.what.contains("only 0.135 mm")) {
             wrong.push(format!("at {side}: {all:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_lying_round_model_inside_out_keeps_its_word() {
+    // The proof of a round reads no model whose facets look inward (8309473713).
+    for (d, n, turn, long, deg, up) in lying_rows() {
+        let said = on_a_plate(inside_out(bar(&round_ring(d, n, turn), long, deg, (1.0, up))));
+        assert!(!said.is_empty(), "{d} mm of {n} facets");
+    }
+}
+
+#[test]
+fn a_bar_inside_out_that_hangs_off_a_block_keeps_its_word() {
+    // Seeds 200005, 200116 and 200111 of comment 8309473713: (diameter, facets, turn of a
+    // facet, length, Y of the axis). The block reaches to Y 10.
+    let rows = [(15.916, 48, 0.438, 1.376, 10.586), (21.342, 12, 0.4878, 6.05, 10.001), (3.414, 90, 0.5, 9.64, 10.039)];
+    let mut wrong = Vec::new();
+    for (d, n, turn, long, y) in rows {
+        let facets = bar(&round_ring(d, n, turn), long, 0.0, (-0.5 * long, 0.0));
+        let shift = |q: Point3| Point3::new(q.x, q.y + y, q.z);
+        let moved = facets.iter().map(|t| Triangle::new(shift(t.a), shift(t.b), shift(t.c))).collect();
+        let mut j = own(false);
+        mesh_from(&mut j, "billet", Mesh::from_facets(inside_out(moved)));
+        let name = placed_block(&mut j, at(0.0, 0.0, -20.0));
+        let all = seat_check::findings(&j.0);
+        if !all.iter().any(|f| f.fixture == name && f.what.contains("is not known")) {
+            wrong.push(format!("{d} mm of {n} facets: {all:?}"));
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");

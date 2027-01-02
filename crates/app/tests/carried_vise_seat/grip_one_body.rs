@@ -198,36 +198,3 @@ fn a_loose_piece_changes_no_length() {
     let words = grip_of_two_pieces(&with_a_crumb(two(), BESIDE), "a loose block");
     assert!(words.len() == 1 && words[0].contains("only 0.900 mm"), "{words:?}");
 }
-
-/// `facets` with each of them turned the other way.
-fn reversed(facets: &[Triangle]) -> Vec<Triangle> {
-    facets.iter().map(|t| Triangle::new(t.a, t.c, t.b)).collect()
-}
-
-#[test]
-fn a_model_inside_out_says_the_grip_that_it_has() {
-    // Row F. A full block is silent, and a rib of 0.5 says its width.
-    let full = Mesh::from_facets(reversed(&ribbed(&[], 6.0).facets));
-    let thin = Mesh::from_facets(reversed(&ribbed(&[(-0.25, 0.25)], 6.0).facets));
-    let all = said(&full, 0.0);
-    assert!(all.is_empty(), "{all:?}");
-    let all = said(&thin, 0.0);
-    assert!(all.len() == 1 && all[0].1.contains("only 0.500 mm"), "{all:?}");
-    // Turned, the holds read the model as it is (they are not turned), and only the word
-    // on the grip is gone.
-    let all = said(&full, 30.0);
-    assert!(!all.iter().any(|(_, w)| w.contains("to hold the part")), "{all:?}");
-}
-
-#[test]
-fn a_block_with_a_hollow_is_read_as_it_is() {
-    let p = Point3::new;
-    let mut all = cube(p(-15.0, -20.0, 0.0), p(15.0, 20.0, TALL)).facets.to_vec();
-    all.extend(reversed(&cube(p(-5.0, -5.0, 5.0), p(5.0, 5.0, 20.0)).facets));
-    let hollow = Mesh::from_facets(all);
-    let right = said(&hollow, 0.0);
-    assert!(right.is_empty(), "{right:?}");
-    // Inside out it is two shells: no proof turns them, and the word stays.
-    let inward = said(&Mesh::from_facets(reversed(&hollow.facets)), 0.0);
-    assert!(inward.iter().any(|(_, w)| w.contains("to hold the part")), "{inward:?}");
-}

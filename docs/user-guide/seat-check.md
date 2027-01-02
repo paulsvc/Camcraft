@@ -37,6 +37,8 @@ In these cases the check says nothing, also when the grip is small:
   thin wall is close to it.
 - **A thin wall of an angle or a square tube over the side of a block** that is
   turned 40 to 45 degrees to it, at some places (#10566).
+- **A lying round bar over the edge of a block** with only a part of its lowest
+  side on it, at some places (#10566).
 - **Two thin walls with less than 0.05 mm of air between them** can be read as
   one.
 
@@ -44,3 +46,7 @@ The check can also warn where the grip is good. One such case is **a part that
 stands on many thin fins**, as a cooler, on the top of a block or a plate. The warning gives the
 thickness of one fin, and not what all fins hold. Look at how far apart the fins
 stand.
+
+A stock model that is **inside out** (its facets look inward) warns that the
+length of the grip is not known, also on a full block. Turn it right and import it
+again.

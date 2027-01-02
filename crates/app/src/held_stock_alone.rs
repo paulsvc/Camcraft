@@ -21,8 +21,8 @@ pub(in crate::held_stock) enum Small {
     /// It is bodies that stand apart: the one with the part. The small grip reads it
     /// only for the question if a word goes ([`Held::with_the_body_alone`]).
     Apart(Arc<(Uncut, FixtureMesh)>),
-    /// A surface and its solid that the small grip reads by themselves: a model inside
-    /// out turned right, and the body of [`Small::Apart`] for that question.
+    /// The body of [`Small::Apart`] for that question: its surface and its solid are
+    /// read by themselves.
     Alone(Arc<(Uncut, FixtureMesh)>),
 }
 
@@ -87,19 +87,6 @@ fn volume6(facets: &[Triangle]) -> f64 {
         .sum()
 }
 
-/// `facets` turned right, where they are one closed body with each facet turned inward.
-/// `None` for each other surface: it is read as it is.
-pub(super) fn turned_out(facets: &[Triangle]) -> Option<Small> {
-    // The cheap question first: a model the right way round is asked no more.
-    let volume = volume6(facets);
-    if !volume.is_finite() || volume >= 0.0 || !closed_bodies(facets).is_some_and(|b| b.len() == 1) {
-        return None;
-    }
-    let out: Vec<Triangle> = facets.iter().map(|t| Triangle::new(t.a, t.c, t.b)).collect();
-    let solid = FixtureMesh::build(&out).ok()?;
-    Some(Small::Alone(Arc::new((Uncut::Mesh(out), solid))))
-}
-
 /// The one body of `facets` that holds all the material of `columns`, read by itself.
 /// `None`, and the columns decide as before, unless the surface is closed bodies whose
 /// boxes all stand apart: bodies that touch, overlap or lie in one another may carry
@@ -131,11 +118,6 @@ pub(super) fn body_with(facets: &[Triangle], columns: &[Spans], body: &Body) -> 
 }
 
 impl Held {
-    /// Are the side faces exact that the small grip reads?
-    pub(crate) fn reads_exact(&self) -> bool {
-        self.exact() || matches!(self.kept.small, Some(Small::Alone(..)))
-    }
-
     /// This stock with the small grip read on the body with the part by itself; `None`
     /// where it is not bodies that stand apart.
     pub(crate) fn with_the_body_alone(&self) -> Option<Held> {
@@ -164,8 +146,10 @@ impl Held {
         }
     }
 
-    /// Is that surface one closed body with all facets turned the same way?
+    /// Is that surface one closed body with all facets turned outward? A model inside
+    /// out is not: what it says of its grip stays.
     pub(crate) fn surface_is_one_body(&self) -> bool {
-        self.surface_facets().and_then(closed_bodies).is_some_and(|b| b.len() == 1)
+        let out = |f: &[Triangle]| volume6(f) > 0.0 && closed_bodies(f).is_some_and(|b| b.len() == 1);
+        self.surface_facets().is_some_and(out)
     }
 }
