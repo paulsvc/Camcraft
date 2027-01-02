@@ -35,6 +35,8 @@ In these cases the check says nothing, also when the grip is small:
   a block, or a bar that crosses a block at 45 degrees. On a stock that no
   operation cut, the check says the width of such a contact, also where a second
   thin wall is close to it.
+- **A thin wall of an angle or a square tube over the side of a block** that is
+  turned 40 to 45 degrees to it, at some places (#10566).
 - **Two thin walls with less than 0.05 mm of air between them** can be read as
   one.
 
