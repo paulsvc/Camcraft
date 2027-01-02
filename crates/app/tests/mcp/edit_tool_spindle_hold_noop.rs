@@ -308,3 +308,68 @@ fn spindle_hold_does_not_skip_when_own_speed_op_feed_changes() {
         .to_string();
     assert!(err.contains("OP0"), "unexpected error: {err}");
 }
+
+/// #9836 review BLOCKER (`tool_hold.rs:83`): when only another setup's table row
+/// is held (the typed speed stays inside the active machine's maximum), a speed
+/// loaded from the document-material row must not be silently lowered to the
+/// machine maximum — matching `main`, it stays S12000 so the machine check refuses.
+#[test]
+fn spindle_hold_table_row_hold_does_not_silently_cap_loaded_doc_row() {
+    use camcraft_app::commands::{CreateSetup, SetSetupMachine, SetStockMaterial};
+
+    let (world, mut h) = hold_world();
+    h.execute(&world, SetWorkMaterial::new(&world, Some(WorkMaterial::MildSteel)).expect("doc material"));
+    h.execute(&world, SetStockMaterial::new(&world, Some(WorkMaterial::Aluminium6061)).expect("s1 stock"));
+    h.execute(&world, AddTool::new(&world, "TwoSetup", end_mill_3mm(10_000.0, 400.0)).expect("add"));
+    let before = model::tool_of(&world, &model::find_by_name(&world, "TwoSetup").expect("tool")).expect("def");
+    let pkt0 = kind_params(|p| matches!(p, OpParams::Pocket { .. }), 1200.0, 300.0);
+    h.execute(&world, CreateOperation::new(&world, "OP0", "TwoSetup", SrcRef::Stock, pkt0).expect("op0"));
+    open_feeds::set(&world, &model::find_by_name(&world, "OP0").expect("op0 entity"), OpenFeeds::BOTH);
+
+    // Setup S2 with its own stock material (Brass) and machine max 10000.
+    h.execute(&world, CreateSetup::new(&world, Some("S2"), None).expect("s2"));
+    h.execute(
+        &world,
+        SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 20.0 }, Default::default()).expect("s2 stock"),
+    );
+    h.execute(&world, SetStockMaterial::new(&world, Some(WorkMaterial::Brass)).expect("s2 material"));
+    let m2 = Machine { model: "HoldMill".into(), spindle_max: Some(10_000.0), ..Default::default() };
+    h.execute(&world, SetSetupMachine::new(&world, "S2", Some(("hold2.mch".into(), Some(m2)))).expect("s2 machine"));
+    let pkt1 = kind_params(|p| matches!(p, OpParams::Pocket { .. }), 100.0, 50.0);
+    h.execute(&world, CreateOperation::new(&world, "OP1", "TwoSetup", SrcRef::Stock, pkt1).expect("op1"));
+
+    // Table edit only (typed speed stays 10000): Brass row S12000 F400 triggers a
+    // hold note, while MildSteel row S12000 F900 loads into the tool. The loaded
+    // speed must stay S12000 (not silently lowered to S10000).
+    let rows = vec![
+        CuttingRow::plain(Some(WorkMaterial::MildSteel), 12_000.0, 900.0),
+        CuttingRow::plain(Some(WorkMaterial::Brass), 12_000.0, 400.0),
+    ];
+    let cmd = ChangeTool::new(&world, "TwoSetup", Tool { cutting: rows, ..before })
+        .expect("matches main: row edit is accepted and leaves S12000 for the post check");
+    let note = cmd.hold_note().expect("brass row hold note");
+    assert!(note.contains("Brass"), "note names only the held row: {note}");
+    h.execute(&world, cmd);
+    let after = model::tool_of(&world, &model::find_by_name(&world, "TwoSetup").expect("tool")).expect("def");
+    assert_eq!((after.rpm, after.feed), (12_000.0, 900.0), "loaded document-row speed must not be silently held");
+
+    // Verify NIT wording: when a loaded row lowers the speed to S8000 (not held),
+    // the chip-load refusal does not call 8000 "held".
+    let (w2, mut h2) = hold_world();
+    h2.execute(&w2, SetWorkMaterial::new(&w2, Some(WorkMaterial::MildSteel)).expect("doc"));
+    h2.execute(&w2, SetStockMaterial::new(&w2, Some(WorkMaterial::Aluminium6061)).expect("stock"));
+    h2.execute(&w2, AddTool::new(&w2, "Row8k", end_mill_3mm(10_000.0, 400.0)).expect("add"));
+    let b2 = model::tool_of(&w2, &model::find_by_name(&w2, "Row8k").expect("tool")).expect("def");
+    let p2 = kind_params(|p| matches!(p, OpParams::Pocket { .. }), 1200.0, 300.0);
+    h2.execute(&w2, CreateOperation::new(&w2, "P2", "Row8k", SrcRef::Stock, p2).expect("p2"));
+    open_feeds::set(&w2, &model::find_by_name(&w2, "P2").expect("p2e"), OpenFeeds::BOTH);
+    let err = ChangeTool::new(
+        &w2,
+        "Row8k",
+        Tool { rpm: 12_000.0, cutting: vec![CuttingRow::plain(Some(WorkMaterial::MildSteel), 8_000.0, 900.0)], ..b2 },
+    )
+    .err()
+    .expect("over limit at 8000 rpm")
+    .to_string();
+    assert!(err.contains("at 8000 rpm") && !err.contains("held 8000"), "unexpected error: {err}");
+}

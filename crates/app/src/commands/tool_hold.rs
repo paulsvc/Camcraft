@@ -48,7 +48,10 @@ impl ChangeTool {
         let asked = followed(next.clone());
         let mut held = next.clone();
         let mut notes = Vec::new();
-        if let Some(top) = held_speed(crate::machine::of(world).1.as_ref(), next.rpm) {
+        // Hold a loaded row speed back to the active machine's maximum only
+        // when the typed speed itself triggered that hold (#9836 review).
+        let active_top = held_speed(crate::machine::of(world).1.as_ref(), next.rpm);
+        if let Some(top) = active_top {
             held.rpm = top;
             notes.push(format!("spindle speed {:.0} rpm held to the machine's maximum {top:.0}", next.rpm));
         }
@@ -80,7 +83,9 @@ impl ChangeTool {
             Some(prev) => {
                 let mut out = held;
                 land(world, prev, Some(&next), &mut out, true);
-                if let Some(top) = held_speed(crate::machine::of(world).1.as_ref(), out.rpm) {
+                if active_top.is_some()
+                    && let Some(top) = held_speed(crate::machine::of(world).1.as_ref(), out.rpm)
+                {
                     out.rpm = top;
                 }
                 out
@@ -169,8 +174,14 @@ impl ChangeTool {
                 let is_face = matches!(stored.params, crate::operation::OpParams::Face { .. });
                 let plunges = is_face && crate::open_feeds::with_tool(world, &stored, open, held).is_some_and(|(cut, plunge)| feed == plunge && feed > cut);
                 let runs = if plunges { "plunges at" } else if open.feed && !is_face { "has the stored feed" } else { "runs" };
+                let was_held = asked.iter().any(|tool| {
+                    let machine = crate::machine::of_setup(world, op.setup.as_deref()).1;
+                    held_speed(machine.as_ref(), crate::cutting_rows::rpm_in(world, op.setup.as_deref(), tool))
+                        .is_some_and(|cap| (cap - top).abs() < 1e-6)
+                });
+                let at_rpm = if was_held { format!("at the held {top:.0} rpm") } else { format!("at {top:.0} rpm") };
                 return Some(CommandError::Invalid(format!(
-                    "tool '{name}': {op_name} {runs} {feed:.0} at the held {top:.0} rpm. \
+                    "tool '{name}': {op_name} {runs} {feed:.0} {at_rpm}. \
                      The chip load is {fz:.4} mm/tooth, over the material's stated {upper:.4}. \
                      State a lower speed, or lower the feed."
                 )));
