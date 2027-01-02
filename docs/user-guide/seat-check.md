@@ -14,9 +14,6 @@ In these cases the check says nothing, also when the grip is small:
 - **A small flat with long, flat bevels or large fillets**, where the outline stays
   close to the jaw over more than 2 mm.
 - **A rounded leg** can read up to 0.105 mm shorter than its flat, or not at all.
-- **A lying bar of a model with 12 sides or more** on a top, 2 mm or more across,
-  is a round side where its whole lowest side and its axis are over the top, also
-  where it has exactly 12 sides.
 - **A short grip in a chuck that a slight chamfer or a fillet follows.**
 - **A thin part on a top whose contact is very large**: the box round the
   contact is over 10,000 mm2.
@@ -47,7 +44,8 @@ stands on many thin fins**, as a cooler, on the top of a block or a plate. The w
 thickness of one fin, and not what all fins hold. Look at how far apart the fins
 stand. Another is **thin ribs on a stock model with a loose piece beside it**: a
 rib that is thinner than the check's grid can be left out, and the warning then
-gives too short a length, or warns where the grip is good.
+gives too short a length, or warns where the grip is good. Also a **lying round
+bar of a model with flat sides** on a plate can get a warning.
 
 A stock model that is **inside out** (its facets look inward) warns that the
 length of the grip is not known, also on a full block. Turn it right and import it

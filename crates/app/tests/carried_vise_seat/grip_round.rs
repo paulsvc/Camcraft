@@ -1,11 +1,14 @@
-//! #9505 rows 1A and 1B: a lying round model says no small grip on a top. The proof is
-//! a regular prism that lies level; a model that it misses keeps its word.
-//! Provenance: our own fixtures; the numbers are those of the rows of the issue.
+//! #9505: a lying bar that hangs off its block keeps its word. A proof of a round that
+//! was tried took these two away (comment 8310292710): both bars tip off their block.
+//! Provenance: our own fixtures; the numbers are those of seeds 242420 and 242032 of the
+//! random comparison.
 
 use super::super::own_stock::own;
-use super::grip_material::{mesh_from, placed_block, polar_prism};
+use super::grip_material::{mesh_from, polar_prism};
 use super::grip_sources::{round_ring, turned};
 use super::*;
+
+use camcraft_app::geometry::quat_from_axis_angle;
 
 /// `ring` as a bar of `long` that lies along X, turned by `deg` about Z, from X `x0`,
 /// with its lowest edge at the height `up`.
@@ -18,145 +21,26 @@ fn bar(ring: &[(f64, f64)], long: f64, deg: f64, (x0, up): (f64, f64)) -> Vec<Tr
     turned(&lying, deg, 0.0).facets.iter().map(|t| Triangle::new(to(t.a), to(t.b), to(t.c))).collect()
 }
 
-/// `facets` with each of them turned the other way: the model is inside out.
-fn inside_out(facets: Vec<Triangle>) -> Vec<Triangle> {
-    facets.into_iter().map(|t| Triangle::new(t.a, t.c, t.b)).collect()
-}
-
-/// The words on a small grip of `facets` as the stock, on a plate of 12 x 12 in.
-fn on_a_plate(facets: Vec<Triangle>) -> Vec<String> {
-    let mut j = own(false);
-    mesh_from(&mut j, "billet", Mesh::from_facets(facets));
-    let params = plate::preset("12 x 12 in").expect("preset").params();
-    j.1.execute(&j.0, InsertPlate::new(&j.0, &params, None, PlatePlacement::At(at(-152.4, -152.4, 0.0))).expect("plate"));
-    seat_check::findings(&j.0).into_iter().map(|f| f.what).filter(|w| w.contains("to hold the part")).collect()
-}
-
-/// (diameter, facets, turn of a facet, length, turn about Z, height over the plate).
-fn lying_rows() -> [(f64, u32, f64, f64, f64, f64); 6] {
-    [
-        (2.0, 12, 0.5, 15.0, 1.0, 0.0),
-        (2.5, 12, 0.5, 15.0, 1.0, 0.0),
-        (3.0, 12, 0.5, 5.0, 1.0, 0.0),
-        (2.2, 16, 0.5, 5.0, 5.0, 0.0),
-        (25.0, 24, 0.502, 15.0, 0.0, 0.0195),
-        (50.0, 48, 0.505, 15.0, 0.0, 0.0195),
-    ]
-}
-
 #[test]
-fn a_lying_round_model_is_no_small_grip() {
+fn a_lying_bar_that_tips_off_its_block_keeps_its_word() {
+    // (diameter, turn of a facet, length), and the block: (length, width, X, Y, turn about
+    // Z, how far its top is under the bar). The bar has 12 sides and lies along X.
+    let rows = [
+        (2.01, 0.5, 11.002_105_364_735_65, (20.0, 20.0, -14.303_317_376_759_28, -9.130_959_655_914_982, -3.622_156_541_050_157, 0.01), "only 0.608 mm"),
+        (41.822_513_838_869_945, 0.498_114_456_066_597_1, 15.924_809_205_845_282, (120.0, 12.0, -66.905_423_850_366_49, 0.425_041_210_770_307_2, 0.0, 0.019), "only 0.721 mm"),
+    ];
     let mut wrong = Vec::new();
-    for (d, n, turn, long, deg, up) in lying_rows() {
-        let said = on_a_plate(bar(&round_ring(d, n, turn), long, deg, (1.0, up)));
-        if !said.is_empty() {
-            wrong.push(format!("{d} mm of {n} facets: {said:?}"));
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-#[test]
-fn a_bar_that_is_no_regular_prism_keeps_its_word() {
-    // Each is the first row above with one change away from the plate.
-    let ring = round_ring(2.0, 12, 0.5);
-    let row = |ring: &[(f64, f64)]| bar(ring, 15.0, 1.0, (1.0, 0.0));
-    let mut off = ring.clone();
-    off[2].1 -= 0.01;
-    let mut sector = ring.clone();
-    sector.remove(2);
-    let mut lug = row(&ring);
-    lug.extend(cube(Point3::new(6.0, -0.05, 1.8), Point3::new(6.3, 0.25, 2.2)).facets.iter().copied());
-    for (case, facets) in [("a corner off the circle", row(&off)), ("a sector missing", row(&sector)), ("a lug", lug)] {
-        assert!(!on_a_plate(facets).is_empty(), "{case}");
-    }
-}
-
-#[test]
-fn a_round_model_that_reaches_half_a_millimetre_onto_a_block_says_it() {
-    // The line of its side is a length too, and 0.5 mm of it is on the block.
-    let mut j = own(false);
-    mesh_from(&mut j, "billet", Mesh::from_facets(bar(&round_ring(2.0, 12, 0.5), 15.0, 0.0, (9.5, 0.0))));
-    let name = placed_block(&mut j, at(0.0, 0.0, -20.0));
-    let all = seat_check::findings(&j.0);
-    assert!(all.iter().any(|f| f.fixture == name && f.what.contains("only 0.500 mm")), "{all:?}");
-}
-
-#[test]
-fn a_round_model_whose_flat_is_over_the_edge_of_a_block_in_part_says_it() {
-    // (diameter, facets, the length that is said). 0.1 mm of the flat bottom is on the
-    // block and the axis is off it. The contact is read up to 0.02 mm over the top, so
-    // 0.02 / tan(360 / facets) of the next facet adds to the flat.
-    let rows = [(20.0, 12, 0.135), (50.0, 12, 0.135), (25.0, 24, 0.175), (50.0, 48, 0.252)];
-    let mut wrong = Vec::new();
-    for (d, n, word) in rows {
-        let half = 0.5 * d * (180.0 / f64::from(n)).to_radians().sin();
-        // At the edge at +Y and at that at -Y, with the facets in both orders.
-        for (side, back) in [(1.0, false), (1.0, true), (-1.0, false), (-1.0, true)] {
-            let mut facets = bar(&round_ring(d, n, 0.5), 30.0, 0.0, (-15.0, 0.0));
-            let shift = |q: Point3| Point3::new(q.x, q.y + side * (10.0 - 0.1 + half), q.z);
-            facets = facets.iter().map(|t| Triangle::new(shift(t.a), shift(t.b), shift(t.c))).collect();
-            if back {
-                facets.reverse();
-            }
-            let mut j = own(false);
-            mesh_from(&mut j, "billet", Mesh::from_facets(facets));
-            let name = placed_block(&mut j, at(0.0, 0.0, -20.0));
-            let all = seat_check::findings(&j.0);
-            let word = format!("only {word:.3} mm");
-            if !all.iter().any(|f| f.fixture == name && f.what.contains(&word)) {
-                wrong.push(format!("{d} mm of {n} facets at {side}, reversed {back}: {all:?}"));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-#[test]
-fn a_big_bar_that_is_rolled_a_little_and_hangs_off_a_block_says_it() {
-    // 80 mm with 12 sides, rolled by 0.03 degrees: the upper edge of the flat is 0.011 mm
-    // up, over the block no more, and the axis is 20 mm off it.
-    let mut wrong = Vec::new();
-    for (side, turn) in [(1.0, 0.501_015), (-1.0, 0.498_985)] {
-        let facets = bar(&round_ring(80.0, 12, turn), 30.0, 0.0, (-15.0, 0.0));
-        let shift = |q: Point3| Point3::new(q.x, q.y + side * 20.2322, q.z);
+    for (d, turn, long, (length, width, x, y, yaw, under), words) in rows {
         let mut j = own(false);
-        let moved = facets.iter().map(|t| Triangle::new(shift(t.a), shift(t.b), shift(t.c))).collect::<Vec<_>>();
-        mesh_from(&mut j, "billet", Mesh::from_facets(moved));
-        let name = placed_block(&mut j, at(0.0, 0.0, -20.0));
+        mesh_from(&mut j, "billet", Mesh::from_facets(bar(&round_ring(d, 12, turn), long, 0.0, (-0.5 * long, 0.0))));
+        let to = Location { pos: Point3::new(x, y, -20.0 - under), rot: quat_from_axis_angle(2, f64::to_radians(yaw)) };
+        let block = Accessory::Block { length, width, height: 20.0 };
+        let cmd = InsertAccessory::new(&j.0, &block, None, AccessoryPlacement::At(to)).expect("block");
+        let name = cmd.name().to_owned();
+        j.1.execute(&j.0, cmd);
         let all = seat_check::findings(&j.0);
-        if !all.iter().any(|f| f.fixture == name && f.what.contains("only 0.135 mm")) {
-            wrong.push(format!("at {side}: {all:?}"));
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-#[test]
-fn a_lying_round_model_inside_out_keeps_its_word() {
-    // The proof of a round reads no model whose facets look inward (8309473713).
-    for (d, n, turn, long, deg, up) in lying_rows() {
-        let said = on_a_plate(inside_out(bar(&round_ring(d, n, turn), long, deg, (1.0, up))));
-        assert!(!said.is_empty(), "{d} mm of {n} facets");
-    }
-}
-
-#[test]
-fn a_bar_inside_out_that_hangs_off_a_block_keeps_its_word() {
-    // Seeds 200005, 200116 and 200111 of comment 8309473713: (diameter, facets, turn of a
-    // facet, length, Y of the axis). The block reaches to Y 10.
-    let rows = [(15.916, 48, 0.438, 1.376, 10.586), (21.342, 12, 0.4878, 6.05, 10.001), (3.414, 90, 0.0, 9.64, 10.039)];
-    let mut wrong = Vec::new();
-    for (d, n, turn, long, y) in rows {
-        let facets = bar(&round_ring(d, n, turn), long, 0.0, (-0.5 * long, 0.0));
-        let shift = |q: Point3| Point3::new(q.x, q.y + y, q.z);
-        let moved = facets.iter().map(|t| Triangle::new(shift(t.a), shift(t.b), shift(t.c))).collect();
-        let mut j = own(false);
-        mesh_from(&mut j, "billet", Mesh::from_facets(inside_out(moved)));
-        let name = placed_block(&mut j, at(0.0, 0.0, -20.0));
-        let all = seat_check::findings(&j.0);
-        if !all.iter().any(|f| f.fixture == name && f.what.contains("is not known")) {
-            wrong.push(format!("{d} mm of {n} facets: {all:?}"));
+        if !all.iter().any(|f| f.fixture == name && f.what.contains(words)) {
+            wrong.push(format!("{d} mm: {all:?}"));
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
