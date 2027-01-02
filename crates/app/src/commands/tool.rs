@@ -257,7 +257,8 @@ impl ChangeTool {
         // the speed that lands.
         let typed = next.clone();
         let (next, hold) = Self::cap(world, name, next)?;
-        let mut cmd = Self::judged_with(world, name, next, true, true, None, Some(&typed))?;
+        let land_here = hold.is_none();
+        let mut cmd = Self::judged_with(world, name, next, true, land_here, None, Some(&typed), land_here)?;
         cmd.hold = hold; // the hold rides the command
         Ok(cmd)
     }
@@ -266,26 +267,28 @@ impl ChangeTool {
     /// agreement - only for `ReshapeTool` (#93 slice 3), which lands a
     /// cutter checked against `next` in the same undo step.
     pub(crate) fn judged(world: &World, name: &str, next: Tool, judge_cutter: bool) -> Result<Self, CommandError> {
-        Self::judged_with(world, name, next, judge_cutter, true, None, None)
+        Self::judged_with(world, name, next, judge_cutter, true, None, None, true)
     }
 
     /// #3644: every `new` law, the body law judged against `body` (the
     /// body an assembly lands in the same undo step), not the current one.
     pub(crate) fn assembled(world: &World, name: &str, next: Tool, body: Option<&ToolBody>) -> Result<Self, CommandError> {
-        Self::judged_with(world, name, next, true, true, Some(body), None)
+        Self::judged_with(world, name, next, true, true, Some(body), None, true)
     }
 
     /// #2015: a row's seed landing on the running numbers (`SetWorkMaterial`):
     /// every `new` law, but the numbers are the row's, not an edit, so the
     /// `Unknown` row does not follow them.
     pub(crate) fn seeding(world: &World, name: &str, next: Tool) -> Result<Self, CommandError> {
-        Self::judged_with(world, name, next, true, false, None, None)
+        Self::judged_with(world, name, next, true, false, None, None, true)
     }
 
     /// `typed`: the tool as the edit states it, where a hold moved `next`.
+    /// `land_rows`: false when `cap` already ran `hold::land`.
+    #[allow(clippy::too_many_arguments)]
     fn judged_with(
         world: &World, name: &str, mut next: Tool, judge_cutter: bool, follow: bool, body: Option<Option<&ToolBody>>,
-        typed: Option<&Tool>,
+        typed: Option<&Tool>, land_rows: bool,
     ) -> Result<Self, CommandError> {
         catalog_gate(name, &mut next)?;
         cutting_gate(name, &next)?;
@@ -303,26 +306,12 @@ impl ChangeTool {
         if let Some(number) = crate::tool_numbers::number_of(world, name) {
             crate::tool_reservations::for_tool(world, name, next.kind, number).map_err(CommandError::Invalid)?;
         }
-        // #890: an edit of the row in force that leaves the running
-        // numbers alone loads that row into them. An edit that states
-        // rpm / feed itself keeps its own. #10046: only the number that
-        // the edit changed is loaded, so a lowered feed stays.
-        let material = crate::cutting::material_of(world);
-        if next.cutting != prev.cutting
-            && next.rpm == prev.rpm
-            && next.feed == prev.feed
-            && let Some(loaded) = crate::cutting_rows::loaded_by_edit(&prev, typed.unwrap_or(&next), &next, material)
-        {
-            next = loaded;
+        // #890/#10046/#2015: row load, derived `Unknown` row follow, and
+        // canonical form. When `cap` ran, it already landed `next` so the
+        // chip-load check saw the exact final numbers.
+        if land_rows {
+            hold::land(world, &prev, typed, &mut next, follow);
         }
-        // #2015: running numbers edited while the Unknown row is in
-        // force carry that row with them.
-        if follow {
-            crate::cutting_rows::follow_running(&prev, &mut next, crate::cutting::material_of(world));
-        }
-        // #2015: the canonical form - a stored Unknown row that only
-        // repeats the running numbers is derived again.
-        camcraft_tools::cutting_rows::canonical(&mut next);
         // The tool law (M10.1 B): a retype that would leave an operation
         // holding a tool its family cannot cut with is refused by name.
         if let Some(msg) =

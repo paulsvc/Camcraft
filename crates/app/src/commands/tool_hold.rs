@@ -71,10 +71,26 @@ impl ChangeTool {
         if notes.is_empty() {
             return Ok((next, None));
         }
-        if let Some(why) = Self::chip_load_refusal(world, name, prev.as_ref(), [&next, &asked], &held) {
+        // #9836: apply the same row load (#890/#10046), `Unknown` row follow
+        // (#2015), and canonical form that `judged_with` runs, so the chip-load
+        // check judges the tool that actually lands. If a loaded row pushes the
+        // running speed over the active machine's maximum, hold it here too so
+        // the stored speed matches the hold note.
+        let landed = match &prev {
+            Some(prev) => {
+                let mut out = held;
+                land(world, prev, Some(&next), &mut out, true);
+                if let Some(top) = held_speed(crate::machine::of(world).1.as_ref(), out.rpm) {
+                    out.rpm = top;
+                }
+                out
+            }
+            None => held,
+        };
+        if let Some(why) = Self::chip_load_refusal(world, name, prev.as_ref(), [&next, &asked], &landed) {
             return Err(why);
         }
-        Ok((held, Some(notes.join("; "))))
+        Ok((landed, Some(notes.join("; "))))
     }
 
     /// #7569: the first operation whose chip load at the held speed passes
@@ -94,6 +110,10 @@ impl ChangeTool {
             return None;
         }
         let named = crate::model::named_entities(world);
+        // #9836: skip an unchanged operation only when no operation of this
+        // tool changes its running speed or feed pair, including operations
+        // with their own spindle speed that this loop does not judge.
+        let allow_skip = prev.is_some_and(|p| !tool_changes_any_op(world, &named, name, p, held));
         for (op_name, e) in &named {
             let Some(op) = crate::model::operation_of(world, e) else { continue };
             if op.tool != name || op.spindle_rpm.is_some() {
@@ -127,7 +147,9 @@ impl ChangeTool {
             // #9836 (r5083669243): skip an operation whose effective speed,
             // judged feed, running open-feed pair, and chip-load tool inputs
             // are identical before and after the edit (a true no-op hold).
-            if let Some(prev) = prev {
+            if allow_skip
+                && let Some(prev) = prev
+            {
                 let same_chip_tool = (prev.diameter, prev.tool_material, prev.flutes, prev.kind)
                     == (held.diameter, held.tool_material, held.flutes, held.kind);
                 if same_chip_tool {
@@ -171,6 +193,49 @@ impl ChangeTool {
     pub fn hold_note(&self) -> Option<String> {
         self.hold.clone()
     }
+}
+
+/// Apply post-edit row loading (#890/#10046), derived `Unknown` row following
+/// (#2015), and canonicalization. Shared by `ChangeTool::cap` and
+/// `ChangeTool::judged_with` so both read the exact tool that lands.
+pub(super) fn land(world: &World, prev: &Tool, typed: Option<&Tool>, next: &mut Tool, follow: bool) {
+    let material = crate::cutting::material_of(world);
+    if next.cutting != prev.cutting
+        && next.rpm == prev.rpm
+        && next.feed == prev.feed
+        && let Some(loaded) = crate::cutting_rows::loaded_by_edit(prev, typed.unwrap_or(next), next, material)
+    {
+        *next = loaded;
+    }
+    if follow {
+        crate::cutting_rows::follow_running(prev, next, material);
+    }
+    camcraft_tools::cutting_rows::canonical(next);
+}
+
+/// True when `held` changes the running speed or open-feed pair of any
+/// operation that uses `name`, including operations with their own spindle
+/// speed.
+fn tool_changes_any_op(
+    world: &World,
+    named: &[(String, flecs_ecs::prelude::Entity)],
+    name: &str,
+    prev: &Tool,
+    held: &Tool,
+) -> bool {
+    named.iter().any(|(_, e)| {
+        let Some(op) = crate::model::operation_of(world, e) else { return false };
+        if op.tool != name {
+            return false;
+        }
+        let Some(stored) = crate::model::stored_operation_of(world, e) else { return false };
+        let open = crate::open_feeds::of(world, e);
+        let prev_rpm = op.spindle_rpm.unwrap_or_else(|| crate::cutting_rows::rpm_in(world, op.setup.as_deref(), prev));
+        let held_rpm = op.spindle_rpm.unwrap_or_else(|| crate::cutting_rows::rpm_in(world, op.setup.as_deref(), held));
+        let prev_pair = crate::open_feeds::with_tool(world, &stored, open, prev);
+        let held_pair = crate::open_feeds::with_tool(world, &stored, open, held);
+        prev_rpm != held_rpm || prev_pair != held_pair
+    })
 }
 
 /// The feed at which the Face `op` is judged on the tool `held`: the cutting feed that will run. Where the

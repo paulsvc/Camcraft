@@ -198,9 +198,113 @@ fn spindle_hold_given_pocket_beside_open_contour_refuses_when_contour_feed_rises
     let cnt_e = model::find_by_name(&world, "OpenContour").expect("contour entity");
     open_feeds::set(&world, &cnt_e, OpenFeeds::BOTH);
 
+    // With `allow_skip` disabled because OpenContour's running feed rises, the
+    // loop refuses the first over-limit op (GivenPocket), matching `main`.
     let err = ChangeTool::new(&world, "Shared", Tool { rpm: 12_000.0, feed: 900.0, ..before })
         .err()
         .expect("open Contour running feed rise must refuse the edit")
         .to_string();
-    assert!(err.contains("OpenContour") && err.contains("has the stored feed 1200"), "unexpected error: {err}");
+    assert!(err.contains("GivenPocket") && err.contains("0.0300"), "unexpected error: {err}");
+
+    // When GivenPocket is inside the chip-load limit (F400), the loop continues
+    // and still refuses OpenContour for its stored feed 1200.
+    let (w2, mut h2) = hold_world();
+    h2.execute(&w2, AddTool::new(&w2, "Shared2", end_mill_3mm(10_000.0, 400.0)).expect("add"));
+    let before2 = model::tool_of(&w2, &model::find_by_name(&w2, "Shared2").expect("tool")).expect("definition");
+    let ok_pocket = kind_params(|p| matches!(p, OpParams::Pocket { .. }), 400.0, 100.0);
+    h2.execute(&w2, CreateOperation::new(&w2, "OkPocket", "Shared2", SrcRef::Stock, ok_pocket).expect("pkt"));
+    let open_contour2 = kind_params(|p| matches!(p, OpParams::Contour { .. }), 1200.0, 300.0);
+    h2.execute(&w2, CreateOperation::new(&w2, "OpenContour", "Shared2", SrcRef::Stock, open_contour2).expect("cnt"));
+    open_feeds::set(&w2, &model::find_by_name(&w2, "OpenContour").expect("contour entity"), OpenFeeds::BOTH);
+    let err2 = ChangeTool::new(&w2, "Shared2", Tool { rpm: 12_000.0, feed: 900.0, ..before2 })
+        .err()
+        .expect("open Contour running feed rise must refuse the edit")
+        .to_string();
+    assert!(err2.contains("OpenContour") && err2.contains("has the stored feed 1200"), "unexpected error: {err2}");
+}
+
+/// #9836 review BLOCKER (`tool_hold.rs:74`): when a held edit also changes a
+/// document-material row while the setup stock uses another material,
+/// `chip_load_refusal` must judge the tool after `loaded_by_edit` runs — and a
+/// speed loaded from that row must not bypass the active machine's maximum.
+#[test]
+fn spindle_hold_loaded_document_row_is_judged_and_held_before_landing() {
+    use camcraft_app::commands::SetStockMaterial;
+
+    let (world, mut h) = hold_world();
+    h.execute(&world, SetWorkMaterial::new(&world, Some(WorkMaterial::MildSteel)).expect("doc material"));
+    h.execute(&world, SetStockMaterial::new(&world, Some(WorkMaterial::Aluminium6061)).expect("stock material"));
+    h.execute(&world, AddTool::new(&world, "RowLoad", end_mill_3mm(10_000.0, 400.0)).expect("add"));
+    let before = model::tool_of(&world, &model::find_by_name(&world, "RowLoad").expect("tool")).expect("definition");
+    let pocket = kind_params(|p| matches!(p, OpParams::Pocket { .. }), 1200.0, 300.0);
+    h.execute(&world, CreateOperation::new(&world, "OpenPocket", "RowLoad", SrcRef::Stock, pocket).expect("pocket"));
+    let pkt_e = model::find_by_name(&world, "OpenPocket").expect("pocket entity");
+    open_feeds::set(&world, &pkt_e, OpenFeeds::BOTH);
+
+    // Mild-steel row S10000 F900 with held edit S12000: loaded_by_edit raises
+    // the tool feed to 900, so the open Pocket must be refused instead of skipped.
+    let row_900 = CuttingRow::plain(Some(WorkMaterial::MildSteel), 10_000.0, 900.0);
+    let err = ChangeTool::new(&world, "RowLoad", Tool { rpm: 12_000.0, cutting: vec![row_900], ..before.clone() })
+        .err()
+        .expect("S12000 + mild-steel row S10000 F900 must be refused on open Pocket")
+        .to_string();
+    assert!(err.contains("has the stored feed 1200") && err.contains("0.0600"), "unexpected error: {err}");
+
+    // Mild-steel row S12000 F900: the loaded speed must also stay held at 10000,
+    // so the open Pocket is still refused at 10000 rpm.
+    let row_fast_900 = CuttingRow::plain(Some(WorkMaterial::MildSteel), 12_000.0, 900.0);
+    let err_fast =
+        ChangeTool::new(&world, "RowLoad", Tool { rpm: 12_000.0, cutting: vec![row_fast_900], ..before.clone() })
+            .err()
+            .expect("S12000 + mild-steel row S12000 F900 must be refused on open Pocket")
+            .to_string();
+    assert!(err_fast.contains("has the stored feed 1200") && err_fast.contains("0.0600"), "unexpected error: {err_fast}");
+
+    // With only a Face (given F400), S12000 + mild-steel row S12000 F400 lands
+    // at S10000 (never S12000), matching the hold note.
+    let (face_world, mut fh) = hold_world();
+    fh.execute(&face_world, SetWorkMaterial::new(&face_world, Some(WorkMaterial::MildSteel)).expect("doc material"));
+    fh.execute(&face_world, SetStockMaterial::new(&face_world, Some(WorkMaterial::Aluminium6061)).expect("stock material"));
+    fh.execute(&face_world, AddTool::new(&face_world, "FaceRow", end_mill_3mm(10_000.0, 400.0)).expect("add"));
+    let f_before = model::tool_of(&face_world, &model::find_by_name(&face_world, "FaceRow").expect("tool")).expect("def");
+    fh.execute(&face_world, CreateOperation::new(&face_world, "Face1", "FaceRow", SrcRef::Stock, face_params(400.0)).expect("face"));
+    let row_fast_400 = CuttingRow::plain(Some(WorkMaterial::MildSteel), 12_000.0, 400.0);
+    let cmd = ChangeTool::new(&face_world, "FaceRow", Tool { rpm: 12_000.0, cutting: vec![row_fast_400], ..f_before })
+        .expect("Face with given F400 is accepted");
+    assert!(cmd.hold_note().is_some_and(|n| n.contains("10000")), "expected 10000 hold note");
+    fh.execute(&face_world, cmd);
+    let landed = model::tool_of(&face_world, &model::find_by_name(&face_world, "FaceRow").expect("tool")).expect("def");
+    assert_eq!(landed.rpm, 10_000.0, "loaded document row speed must not bypass the spindle hold");
+}
+
+/// #9836 review SHOULD-FIX (`tool_hold.rs:140`): do not skip an unchanged
+/// operation when another operation on the same tool — even one with its own
+/// spindle speed — changes what it runs.
+#[test]
+fn spindle_hold_does_not_skip_when_own_speed_op_feed_changes() {
+    use camcraft_app::commands::EditOperationParams;
+
+    let (world, mut h) = hold_world();
+    h.execute(&world, AddTool::new(&world, "TwoOps", end_mill_3mm(10_000.0, 400.0)).expect("add"));
+    let before = model::tool_of(&world, &model::find_by_name(&world, "TwoOps").expect("tool")).expect("definition");
+    let given_pocket = kind_params(|p| matches!(p, OpParams::Pocket { .. }), 600.0, 100.0);
+    h.execute(&world, CreateOperation::new(&world, "OP0", "TwoOps", SrcRef::Stock, given_pocket).expect("op0"));
+    let open_contour = kind_params(|p| matches!(p, OpParams::Contour { .. }), 1200.0, 300.0);
+    h.execute(&world, CreateOperation::new(&world, "OP1", "TwoOps", SrcRef::Stock, open_contour).expect("op1"));
+    let op1_e = model::find_by_name(&world, "OP1").expect("op1 entity");
+    open_feeds::set(&world, &op1_e, OpenFeeds::BOTH);
+    h.execute(&world, EditOperationParams::with_spindle_rpm(&world, "OP1", Some(9_000.0)).expect("override"));
+
+    // True no-op: neither OP0 nor OP1 changes what it runs -> accepted.
+    let noop = ChangeTool::new(&world, "TwoOps", Tool { rpm: 12_000.0, ..before.clone() })
+        .expect("true no-op with own-speed neighbour must be accepted");
+    assert!(noop.hold_note().is_some() && noop.unchanged());
+
+    // Edit S12000 F900 raises OP1's running feed (400 -> 900) even though OP0 is
+    // unchanged; OP0 must not be skipped.
+    let err = ChangeTool::new(&world, "TwoOps", Tool { rpm: 12_000.0, feed: 900.0, ..before })
+        .err()
+        .expect("edit that raises an own-speed neighbour's running feed must be refused")
+        .to_string();
+    assert!(err.contains("OP0"), "unexpected error: {err}");
 }
