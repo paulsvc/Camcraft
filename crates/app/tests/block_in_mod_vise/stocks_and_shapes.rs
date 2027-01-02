@@ -156,3 +156,106 @@ fn a_shape_imported_over_a_jaw_or_a_block_is_said_and_not_held() {
     let (block, jaw) = (j.beside(-10.8), j.moving.clone());
     j.held("the other jaw", &block, &jaw, "10.000 mm");
 }
+
+/// A model imported over a mod vise jaw with no accessory in the setup is still
+/// reported as not checked, and the replaced jaw's old sizes do not count as a
+/// jaw holding the stock.
+#[test]
+fn an_import_over_a_mod_vise_jaw_alone_is_said_and_not_checked() {
+    let small_under = || Mesh::from_facets(solid([300.0, -5.0, -50.0], [310.0, 5.0, -40.0]));
+    // Own stock, pair of mod vise jaws only (no accessory).
+    let mut j = plain();
+    let jaw = j.fixed.clone();
+    j.h.execute(&j.world, UpdateModel::new(&j.world, &jaw, small_under()).expect("jaw"));
+    let all = seat_check::findings(&j.world);
+    let said = |f: &Finding| f.fixture == jaw && f.level == Level::Unchecked && f.kind == "fixture_seat_not_checked" && f.what.contains("imported shape");
+    assert!(all.iter().any(said), "expected unchecked imported-shape finding on '{jaw}': {all:?}");
+    let program = j.post("Face1", "EM-0600-4FL", face(TALL - 1.0));
+    assert!(program.is_ok(), "{program:?}");
+
+    // Carried-over stock narrowed away from the fixed jaw by 10 mm: without
+    // ignoring the replaced jaw's old sizes, mod_vise reports a 10.000 mm gap.
+    let mut j = job(false, true, pair());
+    let jaw = j.fixed.clone();
+    j.h.execute(&j.world, ActivateSetup::new(&j.world, Some("Setup1")).expect("Setup1"));
+    let shifted = SetStock::new(
+        &j.world,
+        StockShape::Box { dx: 60.0, dy: 50.0, dz: TALL },
+        Location { pos: Point3::new(0.0, 5.0, 0.0), ..Location::default() },
+    )
+    .expect("shifted stock");
+    j.h.execute(&j.world, shifted);
+    j.h.execute(&j.world, GenerateOperation::new(&j.world, "Top").expect("Top"));
+    j.h.execute(&j.world, ActivateSetup::new(&j.world, Some("Setup2")).expect("Setup2"));
+    j.h.execute(&j.world, UpdateModel::new(&j.world, &jaw, small_under()).expect("jaw"));
+    let all = seat_check::findings(&j.world);
+    assert!(all.iter().any(said), "carried stock should report '{jaw}' as not checked: {all:?}");
+    assert!(
+        all.iter().all(|f| !f.what.contains(&format!("the block '{jaw}' stands"))),
+        "old sizes of replaced jaw '{jaw}' must not be read: {all:?}"
+    );
+}
+
+/// Reading the same solid back over a mod vise jaw or a 1-2-3 block (reordered
+/// facets, cyclically rotated vertices with the same winding, and 32-bit float
+/// rounding as an STL file stores) keeps the jaw hold. Reversed winding is a
+/// different shape and drops to unchecked.
+#[test]
+fn reimporting_the_same_solid_over_a_jaw_or_block_keeps_the_hold() {
+    let as_reread = |tris: &[Triangle]| -> Mesh {
+        let round = |p: Point3| Point3::new(f64::from(p.x as f32), f64::from(p.y as f32), f64::from(p.z as f32));
+        let out = tris
+            .iter()
+            .rev()
+            .enumerate()
+            .map(|(i, t)| match i % 3 {
+                0 => Triangle::new(round(t.a), round(t.b), round(t.c)),
+                1 => Triangle::new(round(t.b), round(t.c), round(t.a)),
+                _ => Triangle::new(round(t.c), round(t.a), round(t.b)),
+            })
+            .collect();
+        Mesh::from_facets(out)
+    };
+    let flipped = |tris: &[Triangle]| -> Mesh {
+        Mesh::from_facets(tris.iter().map(|t| Triangle::new(t.a, t.c, t.b)).collect())
+    };
+    for on_jaw in [true, false] {
+        let mut j = plain();
+        let (block, jaw) = (j.beside(-40.0), j.fixed.clone());
+        let target = if on_jaw { jaw.clone() } else { block.clone() };
+        let e = camcraft_app::model::find_by_name(&j.world, &target).expect("entity");
+        let original = camcraft_app::model::facets_of(&j.world, &e).expect("facets");
+        let same = as_reread(&original);
+        j.h.execute(&j.world, UpdateModel::new(&j.world, &target, same).expect("reread"));
+        let all = seat_check::findings(&j.world);
+        assert!(
+            all.iter().all(|f| !f.what.contains("imported shape")),
+            "on_jaw={on_jaw}: same solid must not be reported as imported shape: {all:?}"
+        );
+        j.held(if on_jaw { "reread jaw" } else { "reread block" }, &block, &jaw, "10.000 mm");
+    }
+    // Reversed winding is NOT the same solid.
+    let mut j = plain();
+    let (block, jaw) = (j.beside(-40.0), j.fixed.clone());
+    let e = camcraft_app::model::find_by_name(&j.world, &block).expect("block");
+    let original = camcraft_app::model::facets_of(&j.world, &e).expect("facets");
+    j.h.execute(&j.world, UpdateModel::new(&j.world, &block, flipped(&original)).expect("flipped"));
+    let all = seat_check::findings(&j.world);
+    assert!(j.holds().is_empty(), "reversed winding must not keep the size hold: {all:?}");
+    assert!(
+        all.iter().any(|f| f.fixture == block && f.level == Level::Unchecked && f.what.contains(&jaw) && f.what.contains("imported shape")),
+        "reversed winding should report imported shape: {all:?}"
+    );
+    // Same facet count with a duplicated facet replacing another is NOT the same solid.
+    let mut dup: Vec<Triangle> = original.to_vec();
+    if dup.len() >= 2 {
+        dup[1] = dup[0];
+    }
+    j.h.execute(&j.world, UpdateModel::new(&j.world, &block, Mesh::from_facets(dup)).expect("dup"));
+    let all = seat_check::findings(&j.world);
+    assert!(j.holds().is_empty(), "duplicate facet replacing another must not keep the size hold: {all:?}");
+    assert!(
+        all.iter().any(|f| f.fixture == block && f.level == Level::Unchecked && f.what.contains(&jaw) && f.what.contains("imported shape")),
+        "duplicate facet should report imported shape: {all:?}"
+    );
+}

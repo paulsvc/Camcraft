@@ -105,8 +105,8 @@ fn blocks_grip(s: &Scene, t: &Steel) -> Option<Finding> {
     grip::said(s, &t.name, grip::holders::of_blocks(s, &blocks), "between its blocks")
 }
 
-/// The mod vise blocks on plate `t` that touch the stock.
+/// The mod vise blocks on plate `t` that touch the stock (built-in shape only).
 fn touching_blocks<'a>(s: &'a Scene, t: &Steel) -> Vec<(&'a Steel, &'a JawParams)> {
-    let touches = |j: &(&Steel, &JawParams)| other::block_gap(s, j.1, &j.0.at).is_some_and(|gap| gap.abs() <= s.held.tol);
+    let touches = |j: &(&Steel, &JawParams)| !j.0.reshaped && other::block_gap(s, j.1, &j.0.at).is_some_and(|gap| gap.abs() <= s.held.tol);
     other::blocks_on(s, t).into_iter().filter(touches).collect()
 }

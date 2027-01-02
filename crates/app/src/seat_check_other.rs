@@ -109,8 +109,10 @@ pub(super) fn left_the_jaws(s: &Scene, c: &Steel, a: &Accessory) -> bool {
 }
 
 /// Do all mod vise blocks on plate `t` stand beside the stock, as they stand now?
+/// A jaw with an imported shape has no known face, so it is not assumed beside it.
 pub(super) fn left_the_blocks(s: &Scene, t: &Steel) -> bool {
-    Plan::of(&t.at).is_some() && blocks_on(s, t).iter().all(|(o, j)| block_gap(s, j, &o.at).is_none())
+    let jaws = blocks_on(s, t);
+    Plan::of(&t.at).is_some() && !jaws.iter().any(|(o, _)| o.reshaped) && jaws.iter().all(|(o, j)| block_gap(s, j, &o.at).is_none())
 }
 
 /// The mod vise blocks on plate `t`.
@@ -285,7 +287,16 @@ pub(super) fn mod_vise(s: &Scene, t: &Steel, def: &PlateDef, held: bool) -> Opti
     let mut touch = true;
     let mut beside: Vec<&str> = Vec::new();
     let mut in_front: Vec<&Steel> = Vec::new();
-    let tall = jaws.iter().map(|(_, j)| j.jaw_height).fold(f64::INFINITY, f64::min);
+    let built: Vec<_> = jaws.iter().filter(|(o, _)| !o.reshaped).collect();
+    if built.is_empty() {
+        if what.is_empty() {
+            return None;
+        }
+        f.what = what.join(", ");
+        return Some(f);
+    }
+    touch &= built.len() == jaws.len();
+    let tall = built.iter().map(|(_, j)| j.jaw_height).fold(f64::INFINITY, f64::min);
     // The blocks go up with the plate, and are judged where they then stand.
     let grip = match s.held.section((top + up, top + up + tall)) {
         Ok(Some((x, y))) => boxed(x, y, (s.all.min.z, s.all.max.z)),
@@ -295,7 +306,7 @@ pub(super) fn mod_vise(s: &Scene, t: &Steel, def: &PlateDef, held: bool) -> Opti
             return Some(f);
         }
     };
-    for (o, j) in &jaws {
+    for (o, j) in built {
         let mut lifted = o.at;
         lifted.pos.z += up;
         let Some(gap) = reach::face_gap(j, lifted, &grip).and_then(|_| block_gap(s, j, &lifted)) else {

@@ -23,7 +23,7 @@ pub(super) struct Steel {
     /// Its steel, where only that says if it can carry.
     pub(super) mesh: Option<FixtureMesh>,
     /// An accessory or a mod vise jaw whose mesh is not the one that its sizes
-    /// make: a model was imported over it. Only `mod_jaw` reads it.
+    /// make: a model was imported over it.
     pub(super) reshaped: bool,
 }
 

@@ -111,14 +111,64 @@ pub fn steps_profile(steps: u32, rise: f64, run: f64) -> Vec<(f64, f64)> {
 }
 
 /// How far a corner of a drawn mesh can be from the corner that the sizes
-/// give (mm), when the two are one mesh.
-const SAME_MM: f64 = 1e-6;
+/// give (mm), when the two are one solid: a file that stores 32-bit numbers
+/// moves a corner by less.
+const SAME_MM: f64 = 1e-4;
 
-/// Are the two one mesh, facet for facet?
+fn near_pt(a: Point3, b: Point3) -> bool {
+    (a.x - b.x).abs() <= SAME_MM && (a.y - b.y).abs() <= SAME_MM && (a.z - b.z).abs() <= SAME_MM
+}
+
+/// Cyclic rotations of a triangle keep its winding; reversed winding is another solid.
+fn same_tri_winding(m: &Triangle, n: &Triangle) -> bool {
+    [[n.a, n.b, n.c], [n.b, n.c, n.a], [n.c, n.a, n.b]]
+        .iter()
+        .any(|[a, b, c]| near_pt(m.a, *a) && near_pt(m.b, *b) && near_pt(m.c, *c))
+}
+
+fn centroid_x(t: &Triangle) -> f64 {
+    (t.a.x + t.b.x + t.c.x) / 3.0
+}
+
+/// Are the two one solid, facet for facet? Allows reordered facets, cyclic
+/// vertex rotation (same winding), and 32-bit file rounding within [`SAME_MM`].
 pub(crate) fn same_facets(made: &[Triangle], drawn: &[Triangle]) -> bool {
-    let near = |a: Point3, b: Point3| (a.x - b.x).abs() <= SAME_MM && (a.y - b.y).abs() <= SAME_MM && (a.z - b.z).abs() <= SAME_MM;
-    let same = |(d, m): (&Triangle, &Triangle)| near(d.a, m.a) && near(d.b, m.b) && near(d.c, m.c);
-    made.len() == drawn.len() && drawn.iter().zip(made).all(same)
+    if made.len() != drawn.len() {
+        return false;
+    }
+    // Fast path for unchanged or same-order meshes: O(N), zero allocation.
+    if made.iter().zip(drawn).all(|(m, d)| near_pt(m.a, d.a) && near_pt(m.b, d.b) && near_pt(m.c, d.c)) {
+        return true;
+    }
+    fn sort_by_x(tris: &[Triangle]) -> Vec<(f64, &Triangle)> {
+        let mut out: Vec<(f64, &Triangle)> = tris.iter().map(|t| (centroid_x(t), t)).collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out
+    }
+    let made = sort_by_x(made);
+    let drawn = sort_by_x(drawn);
+    let mut used = vec![false; drawn.len()];
+    let mut start = 0;
+    for (mx, m) in made {
+        while start < drawn.len() && drawn[start].0 < mx - SAME_MM {
+            start += 1;
+        }
+        let mut found = false;
+        for j in start..drawn.len() {
+            if drawn[j].0 > mx + SAME_MM {
+                break;
+            }
+            if !used[j] && same_tri_winding(m, drawn[j].1) {
+                used[j] = true;
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return false;
+        }
+    }
+    true
 }
 
 impl Accessory {

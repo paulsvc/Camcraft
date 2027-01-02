@@ -249,6 +249,13 @@ pub(super) fn judge(tagged: &[Steel], setup: &str, from: &str) -> Vec<Finding> {
             out.push(finding(&b.name, setup, from, Level::Hold, "fixture_in_a_jaw", what));
         }
     }
+    for jaw in tagged.iter().filter(|s| s.def.mod_jaw.is_some() && s.reshaped) {
+        let named = format!("'{}' has an imported shape", jaw.name);
+        if !out.iter().any(|f| f.level == Level::Unchecked && f.what.contains(&named)) {
+            let what = "it has an imported shape: its seat is not checked against the stock".to_owned();
+            out.push(finding(&jaw.name, setup, from, Level::Unchecked, NOT_CHECKED, what));
+        }
+    }
     out
 }
 
