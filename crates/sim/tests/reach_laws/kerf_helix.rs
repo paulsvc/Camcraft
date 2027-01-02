@@ -156,3 +156,73 @@ fn a_rising_helix_whose_holder_starts_under_the_walls_top_keeps_the_hit() {
     });
     assert_eq!((before, after), (vec![1, 2], vec![1, 2]));
 }
+
+/// #10546: two helixes about one centre with a short flute and a shank as wide as the cutter.
+/// The first helix runs from Z 10 to Z 5, the second from Z 5 to Z 2. The tip of the second
+/// helix runs 5 mm (start) to 3 mm (end) under the first at the same angle; the 5.1 mm flutes
+/// reach 0.1 to 2.1 mm above what the first helix left, so no stock stands in the shank.
+fn twin_helixes(first: bool) -> Vec<Move> {
+    let mut m = Vec::new();
+    let mut z = 25.0;
+    if first {
+        m.extend(turn((0.0, 0.0), 8.0, (180.0, 180.0), (10.0, 7.5), 0));
+        m.extend(turn((0.0, 0.0), 8.0, (0.0, 180.0), (7.5, 5.0), 0).into_iter().skip(1));
+        m.push(mv(MoveKind::Rapid, (-8.0, 0.0, 5.0), (-8.0, 0.0, 13.0)));
+        z = 13.0;
+    }
+    m.push(mv(MoveKind::Rapid, (-8.0, 0.0, z), (-8.0, 0.0, 5.0)));
+    m.extend(turn((0.0, 0.0), 8.0, (180.0, 180.0), (5.0, 3.5), 0).into_iter().skip(1));
+    m.extend(turn((0.0, 0.0), 8.0, (0.0, 180.0), (3.5, 2.0), 0).into_iter().skip(1));
+    m
+}
+
+fn short_flute_mill(flute: f64, shank_r: f64) -> ToolGeom {
+    ToolGeom { radius: 1.5, nose_radius: 0.0, flute_len: flute, shank_radius: shank_r, shank_len: 22.0, holder_radius: 15.0, holder_len: 35.0 }
+}
+
+fn judge_helix_on_10(moves: &[Move], tool: &ToolGeom) -> Vec<camcraft_sim::verify::Warning> {
+    use camcraft_sim::geo2d::{Loop, Region};
+    use camcraft_sim::verify::{VerifyContext, verify};
+    let sq = Loop::new(vec![Point2::new(-40.0, -30.0), Point2::new(40.0, -30.0), Point2::new(40.0, 30.0), Point2::new(-40.0, 30.0)]);
+    let block = match sq.and_then(|l| Region::new(vec![l])) {
+        Ok(r) => r,
+        Err(e) => panic!("region: {e:?}"),
+    };
+    let cx = VerifyContext {
+        region: &block,
+        stock: Some(&block),
+        tool,
+        mode: Mode::Area,
+        stock_top_z: 10.0,
+        clearance_z: 25.0,
+        gouge_tol: 0.01,
+        z_tol: 0.05,
+        ..Default::default()
+    };
+    let path = camcraft_sim::cl::Toolpath { moves: moves.to_vec(), ..Default::default() };
+    verify(&path, &cx)
+}
+
+#[test]
+fn a_second_helix_under_the_first_within_a_short_flute_is_clear() {
+    let w = judge_helix_on_10(&twin_helixes(true), &short_flute_mill(5.1, 1.5));
+    assert_eq!(shank_hits(&w), Vec::<usize>::new(), "{w:?}");
+}
+
+#[test]
+fn the_second_helix_without_the_first_keeps_its_shank_hit() {
+    let w = judge_helix_on_10(&twin_helixes(false), &short_flute_mill(5.1, 1.5));
+    assert!(!shank_hits(&w).is_empty(), "{w:?}");
+}
+
+#[test]
+fn the_second_helix_with_a_2mm_flute_keeps_its_shank_hit() {
+    let w = judge_helix_on_10(&twin_helixes(true), &short_flute_mill(2.0, 1.5));
+    assert!(!shank_hits(&w).is_empty(), "{w:?}");
+}
+
+#[test]
+fn the_second_helix_with_a_shank_wider_than_the_cutter_keeps_its_shank_hit() {
+    let w = judge_helix_on_10(&twin_helixes(true), &short_flute_mill(5.1, 1.6));
+    assert!(!shank_hits(&w).is_empty(), "{w:?}");
+}

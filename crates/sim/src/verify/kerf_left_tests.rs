@@ -55,10 +55,11 @@ fn a_move_down_cuts_from_its_high_end_and_only_in_reach() {
     // A ramp down 20 in 20: the tip comes within the radius 15 along it, at Z26.
     assert!(stands(&[feed((-20.0, 0.0, 41.0), (0.0, 0.0, 21.0))], 21.0), "Z36 to Z40 stands");
     assert!(!stands(&[feed((-5.0, 0.0, 41.0), (0.0, 0.0, 21.0))], 21.0), "in reach from its start");
-    // A ramp through the column, Z38 to Z20: the tip comes within the radius at Z31.25, so its flutes reach over the top.
+    // A ramp through the column, Z38 to Z20: the tip comes within the radius at Z31.25 and leaves at Z26.75, so its flutes sweep Z26.75 to Z41.25.
     let through = [feed((-20.0, 0.0, 38.0), (20.0, 0.0, 20.0))];
     assert!(!stands(&through, 38.0), "nothing stands over its high end");
-    assert!(stands(&through, 37.0), "under that the rest model decides, and it proves only the high end");
+    assert!(!stands(&through, 37.0), "the flutes swept from Z26.75 up past Z40 (#10546)");
+    assert!(stands(&through, 26.5), "below the lowest tip that passed over the column");
 }
 
 /// A run down and back over the column, 8 lower at each end. At the column the tip falls by 2, so each run takes 12 there. The

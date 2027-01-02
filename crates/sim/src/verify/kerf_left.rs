@@ -11,8 +11,9 @@
 //! round corner or a point stands higher out from the axis ([`Cutter::lift_at`]), and the ring of stock under it stays. A plunge
 //! or a ramp from over the stock thus clears the column whole, and the turns of a helix join when each falls by less than the
 //! flutes. What no span takes still stands. The spans do not depend on the order of the cuts, and a path gives the same answer in
-//! long moves and in short ones. Under the first span `surface_before` decides as it did: a column can only stand higher than it
-//! reads, so a verdict can gain a conviction, never lose one.
+//! long moves and in short ones. A sloped cut is filed at its shallower end in [`Rest::cut`], so the search also reads the
+//! cuts filed above `clear` whose actual pass over the column reaches at or below it (#10546); each such cut still proves only
+//! what its own flutes swept there.
 
 use super::super::laws::dist2_seg;
 use super::super::probe::Cutter;
@@ -56,7 +57,7 @@ impl Left<'_, '_, '_> {
                 (near && self.rest.clears(c, q)).then(|| self.high_over(m, c, q, clear))?.filter(|high| high + more > clear)
             };
             let next = self.rest.index.near_down(q, floor, end).find_map(top);
-            let next = next.or_else(|| (!self.stands_if_cut_whole(q, limit)).then(|| self.rest.index.near(q, end).find_map(top))?);
+            let next = next.or_else(|| self.rest.index.near(q, end.max(floor)).find_map(top));
             match next {
                 Some(high) => clear = high + more,
                 None => return true,
