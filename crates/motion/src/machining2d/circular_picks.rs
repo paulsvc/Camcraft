@@ -41,6 +41,7 @@ use crate::verify::verify_crossed_pairs;
 use super::super::arcs::{ARC_FIT_TOL, Seg};
 use super::super::Lead;
 use super::super::face::GenError;
+use super::circular_exit::{lead_out_crosses_ring, line_crosses_arc};
 use super::circular_turn::LIFT_INTO_STOCK;
 use super::{CircularParams, RING_MAX_CHORDS, ring_chords, ring_loop, ring_walk};
 
@@ -133,9 +134,28 @@ pub(super) fn reach(
     run: impl Fn(&Seat) -> Result<Toolpath, GenError>,
 ) -> Result<Toolpath, GenError> {
     let first = run(seat);
-    let Some(q) = picks.exit else { return first };
-    // The law the post is held by, at the tolerance the verifier reads it.
-    let clear = |t: &Toolpath| verify_crossed_pairs(t, ARC_FIT_TOL).is_empty();
+    let lead_over = lead_out_crosses_ring(p);
+    let Some(q) = picks.exit else {
+        // Without an exit point, a lead-out longer than the stepover still
+        // crosses an earlier ring at the same depth (even through an arc
+        // endpoint where `orient` reads 0.0, #10474).
+        if let (Ok(t), Some(length)) = (&first, lead_over) {
+            return Err(GenError::Invalid(format!(
+                "Circular: the perpendicular lead-out ({length:.3} mm) is longer than the stepover ({:.3} mm) \
+                 and crosses an earlier ring at the same depth; make the lead-out shorter than the stepover",
+                p.stepover
+            ))
+            .with_ghost(t));
+        }
+        return first;
+    };
+    // The law the post is held by, at the tolerance the verifier reads it,
+    // plus exact checks for crossings that land on an arc endpoint (#10474,
+    // #10522): an Inside-first lead-out over an earlier ring, and any planar
+    // feed line strictly crossing a planar feed arc at the same depth.
+    let clear = |t: &Toolpath| {
+        lead_over.is_none() && verify_crossed_pairs(t, ARC_FIT_TOL).is_empty() && !line_crosses_arc(t)
+    };
     // A lift that ends in a plunge into the stock, on the finished wall, is no
     // way to the exit point.
     let plunges = |t: &Toolpath| t.notes.iter().any(|n| n == LIFT_INTO_STOCK);
@@ -177,7 +197,7 @@ fn crossing_words(p: &CircularParams) -> &'static str {
     match p.links.approach.lead_out {
         Some(Lead::Perpendicular { length }) if length >= p.stepover => {
             "the way to it, or the lead-out from it, crosses a feed move at the same depth; \
-             move the exit point, make the lead-out shorter than the stepover"
+             make the lead-out shorter than the stepover, move the exit point"
         }
         Some(Lead::Perpendicular { .. }) => {
             "the way to it, or the lead-out from it, crosses a feed move at the same depth; \

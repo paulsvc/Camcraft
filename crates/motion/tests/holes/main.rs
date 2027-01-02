@@ -16,6 +16,7 @@ mod center_cut_posed;
 mod circular_arcs;
 mod circular_exit_edges;
 mod circular_helix_rings;
+mod circular_lead_out_refusal;
 mod circular_picks;
 mod circular_ramp_angle;
 mod circular_ring_grid;

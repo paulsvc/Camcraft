@@ -141,3 +141,54 @@ fn the_opposite_exit_ray_posts_at_each_yaw_of_the_work_frame() {
     }
     assert!(held.is_empty(), "{} of 80 jobs are held:\n{}", held.len(), held.join("\n"));
 }
+
+/// #10474: a lead-out longer than the stepover on an Inside-first Circular
+/// is refused before the post, by name, on the no-point job and on all 24
+/// start rays, in both mm and inch.
+fn long_lead_out_is_refused_before_post(j: &Job, long_lead: f64, short_lead: f64) {
+    let dir = tempfile::tempdir().expect("a temp folder");
+    let mut s = server(j, "inside", true);
+    must(&mut s, "edit_operation", json!({ "name": "Cir", "params": {
+        "links": { "approach": { "lead_out": { "perpendicular": { "length": long_lead } } } }
+    } }));
+    let mut bad = Vec::new();
+    for k in 0..25 {
+        let label = if k == 24 {
+            must(&mut s, "edit_operation", json!({ "name": "Cir", "params": { "picks": { "start": [] } } }));
+            "no point".to_string()
+        } else {
+            let deg = 15.0 * f64::from(k);
+            must(&mut s, "edit_operation", json!({ "name": "Cir", "params": { "picks": { "start": [on_ray(j, deg)] } } }));
+            format!("start {deg}")
+        };
+        let (gen_bad, r) = call(&mut s, "generate", json!({}));
+        let msg = r["content"][0]["text"].as_str().unwrap_or_default();
+        if !gen_bad {
+            bad.push(format!("{label}: generate succeeded instead of refusing"));
+        } else if !msg.contains("lead-out") {
+            bad.push(format!("{label}: refusal does not name lead-out: {msg}"));
+        }
+    }
+    assert!(bad.is_empty(), "inch={}: {} bad cases:\n{}", j.inch, bad.len(), bad.join("\n"));
+    // A lead-out shorter than the stepover posts on all 24 rays.
+    must(&mut s, "edit_operation", json!({ "name": "Cir", "params": {
+        "links": { "approach": { "lead_out": { "perpendicular": { "length": short_lead } } } }
+    } }));
+    for k in 0..24 {
+        let deg = 15.0 * f64::from(k);
+        must(&mut s, "edit_operation", json!({ "name": "Cir", "params": { "picks": { "start": [on_ray(j, deg)] } } }));
+        must(&mut s, "generate", json!({}));
+        let file = dir.path().join(format!("short_{k}.nc"));
+        must(&mut s, "post", json!({ "post": "Fanuc", "output": file.display().to_string() }));
+    }
+}
+
+#[test]
+fn lead_out_over_stepover_refused_before_post_in_mm() {
+    long_lead_out_is_refused_before_post(&MM, 3.0, 1.5);
+}
+
+#[test]
+fn lead_out_over_stepover_refused_before_post_in_inch() {
+    long_lead_out_is_refused_before_post(&INCH, 0.12 * IN, 0.06 * IN);
+}

@@ -1,0 +1,21 @@
+## #10474 - Refuse Circular lead-outs and exit lines that cross through an arc endpoint
+
+**What was decided.** In `crates/motion/src/machining2d/circular_exit.rs` and `circular_picks.rs`:
+
+1. Added `lead_out_crosses_ring(p: &CircularParams) -> Option<f64>`: returns `Some(length)` for a flat Inside-first Circular whose perpendicular lead-out length satisfies `length > stepover + TOL && length <= rc + TOL` when there are at least two rings (`rc > stepover`).
+2. Added `line_crosses_arc(path: &Toolpath) -> bool`: exact analytic check for any planar XY straight feed move strictly crossing any planar XY arc feed move at the same depth (positive discriminant excludes tangencies; open segment and open arc intervals exclude shared endpoints), catching crossings that land on an arc chord endpoint where `proper_cross_touch` reports `orient == 0.0`.
+3. In `circular_picks::reach`:
+   - When `picks.exit` is `None` (no point or start point alone) and `lead_out_crosses_ring(p)` is `Some(length)`, refuse before post with a message naming both the perpendicular lead-out and the stepover.
+   - When `picks.exit` is `Some(_)`, require `lead_out_crosses_ring(p).is_none()`, `verify_crossed_pairs(t, ARC_FIT_TOL).is_empty()`, and `!line_crosses_arc(t)` before accepting the first way or the second way (the one-ring bow). In `crossing_words`, list `"make the lead-out shorter than the stepover"` before `"move the exit point"`.
+4. Updated three existing tests in `crates/motion/tests/holes/circular_way_out.rs` that previously passed a lead-out longer than the stepover on a multi-ring Inside-first Circular (they had posted only because the no-point seam ray passed through the inner rings' arc endpoints): adjusted their stepovers so the lead-out stays within the ring gap, and added `a_lead_out_longer_than_the_stepover_is_refused_by_name`.
+
+**Why.** On `main`, the crossing law (`proper_cross_touch`) skips crossings whose intersection lies on a chord endpoint (`orient == 0.0`). Because `reach()` also returned early when `picks.exit` was `None`, a 3 mm lead-out with a 2 mm stepover posted on no point and on start ray `90°`, while the other 23 start rays were held at post with `"feed moves 9 and 14 cross in XY at shared depth"` (naming neither the lead-out nor the start point). With an exit point alone (conventional, 2.5 mm lead-out), rays `0°`, `45°`, `90°`, and `180°` slipped past the planner. On the one-ring Helix case (`radius 4.5`, `helix_radius 0.5`, `helix_cw: false`, conventional, start `0°`, exit `90°`), the straight exit line `(3.5, 3.0) -> (2.0, 4.5)` strictly crossed the CW helix-link semicircle centered at `(3.25, 3.0)` through its midpoint `(3.25, 3.25)`. Checking `line_crosses_arc` lets `reach()` switch to the existing bow (`second = true`) cleanly without loosening the crossing law.
+
+**What was considered and dropped.**
+- Loosening or changing `crates/sim/src/verify/crossing.rs`: forbidden by `#10474` and carries broader risk across all operations.
+- Silently shortening/clamping the user's requested lead-out or ramping it up in Z: violates the Prime Directive (refuse visibly rather than altering the requested move).
+- Checking `line_crosses_arc` when `picks.exit` is `None`: kept scoped to `picks.exit.is_some()` (while `lead_out_crosses_ring` covers both `None` and `Some`) so no path without a lead-out or exit pick can change.
+
+**Overlap with open PR #10577 (#10522).** Open draft PR `#10577` also adds `lead_out_crosses_ring` (only when `picks.exit.is_some()`) and reorders `"make the lead-out shorter than the stepover"` ahead of `"move the exit point"` in `circular_picks::crossing_words`. This change is branched from `main` (`06b0fe007d`) and covers all `#10474` paths (no-point, start-only, exit-only, start+exit, and the one-ring helix link-arc crossing). When both PRs are integrated, keep the shared helper in `circular_exit.rs` and the `#10577` wall-plunge logic in `circular_flat.rs` and `circular_picks.rs`.
+
+**Cost to change later.** Low; both checks are self-contained in `circular_exit.rs` and called only from `circular_picks::reach`. If a later slice introduces a non-crossing lead-out shape for Inside-first Circular (such as a ramped lead-out), remove the `lead_out_crosses_ring` gate in `reach`.

@@ -11,12 +11,15 @@
 //! before it retracts; a tool with no room to leave sideways is withdrawn
 //! at feed) over RS-274 G1; our own model, no vendor material.
 
-use crate::cl::{MoveKind, PathBuilder};
+use std::f64::consts::TAU;
+
+use crate::cl::{MoveKind, PathBuilder, Toolpath};
+use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
 use super::super::Lead;
 use super::super::levels::Motion;
-use super::CircularParams;
+use super::{CircularParams, PassStart};
 
 /// Lengths this near are the same length (mm).
 const TOL: f64 = 1e-9;
@@ -84,4 +87,71 @@ pub(super) fn leave(b: &mut PathBuilder, p: &CircularParams, length: f64, rc: f6
     }
     b.push(MoveKind::Feed, Point3::new(at.x - dx / rho * length, at.y - dy / rho * length, z), Some(m.feed));
     None
+}
+
+/// Length of an Inside-first flat Circular's perpendicular lead-out when it
+/// crosses the inner ring beside the wall ring. When it passes through the
+/// exact joint between two arcs of that ring, `orient` can be `0.0` (#10474,
+/// #10522).
+pub(super) fn lead_out_crosses_ring(p: &CircularParams) -> Option<f64> {
+    if p.vault || p.pass_start != PassStart::Inside {
+        return None;
+    }
+    let Lead::Perpendicular { length } = p.links.approach.lead_out? else {
+        return None;
+    };
+    let rc = p.radius - (p.tool_diameter * 0.5 + p.stock_to_leave);
+    (rc > p.stepover && length > p.stepover + TOL && length <= rc + TOL).then_some(length)
+}
+
+/// True if any planar XY straight feed move strictly crosses any planar XY
+/// arc feed move at the same depth, including through an arc chord endpoint
+/// that `proper_cross_touch` skips (#10474).
+pub(super) fn line_crosses_arc(path: &Toolpath) -> bool {
+    for (i, ml) in path.moves.iter().enumerate() {
+        if ml.kind != MoveKind::Feed || ml.arc.is_some() || ml.from.z != ml.to.z {
+            continue;
+        }
+        let (a, b) = (Point2::new(ml.from.x, ml.from.y), Point2::new(ml.to.x, ml.to.y));
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let len2 = dx * dx + dy * dy;
+        if !(len2 > 1e-24 && len2.is_finite()) {
+            continue;
+        }
+        for (j, ma) in path.moves.iter().enumerate() {
+            if i == j || ma.kind != MoveKind::Feed || ma.from.z != ma.to.z || ma.from.z != ml.from.z {
+                continue;
+            }
+            let Some(arc) = ma.arc.filter(|arc| arc.plane.is_xy()) else { continue };
+            let (from, to) = (Point2::new(ma.from.x, ma.from.y), Point2::new(ma.to.x, ma.to.y));
+            let r = (from.x - arc.center.x).hypot(from.y - arc.center.y);
+            if !(r > 1e-12 && r.is_finite()) {
+                continue;
+            }
+            let (fx, fy) = (a.x - arc.center.x, a.y - arc.center.y);
+            let hb = fx * dx + fy * dy;
+            let disc = hb * hb - len2 * (fx * fx + fy * fy - r * r);
+            if !disc.is_finite() || disc <= 1e-18 * len2 * r * r {
+                continue;
+            }
+            let root = disc.sqrt();
+            let a0 = (from.y - arc.center.y).atan2(from.x - arc.center.x);
+            let a1 = (to.y - arc.center.y).atan2(to.x - arc.center.x);
+            let sweep = if arc.ccw { (a1 - a0).rem_euclid(TAU) } else { (a0 - a1).rem_euclid(TAU) };
+            let sweep = if sweep < 1e-12 { TAU } else { sweep };
+            let tol = (TOL / r).min(1e-6);
+            for t in [(-hb - root) / len2, (-hb + root) / len2] {
+                if !(t > TOL && t < 1.0 - TOL) {
+                    continue;
+                }
+                let q = Point2::new(a.x + t * dx, a.y + t * dy);
+                let aq = (q.y - arc.center.y).atan2(q.x - arc.center.x);
+                let rel = if arc.ccw { (aq - a0).rem_euclid(TAU) } else { (a0 - aq).rem_euclid(TAU) };
+                if rel > tol && rel < sweep - tol {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }

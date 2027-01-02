@@ -78,7 +78,9 @@ fn with_no_lead_out_the_tool_lifts_from_the_wall_as_it_always_has() {
 
 #[test]
 fn a_lead_out_leaves_the_wall_before_every_lift() {
-    let t = path(&params(20.0, Some(Lead::Perpendicular { length: 1.5 })));
+    let mut p = params(20.0, Some(Lead::Perpendicular { length: 1.5 }));
+    p.stepover = 2.0; // keep the lead-out shorter than the stepover (#10474)
+    let t = path(&p);
     let l = lifts(&t, 4.0);
     assert_eq!(l.len(), 3, "one lift a level");
     for &(i, off) in &l {
@@ -94,7 +96,8 @@ fn a_lead_out_leaves_the_wall_before_every_lift() {
         assert!((lead.from.y - C.y).abs() < 1e-12 && (lead.to.y - C.y).abs() < 1e-12 && inward, "{lead:?}");
     }
     // Nothing else moved: the cut before each lead-out is the cut of the path with none.
-    let plain = path(&params(20.0, None));
+    p.links.approach.lead_out = None;
+    let plain = path(&p);
     let cuts = |t: &Toolpath| t.moves.iter().filter(|m| m.kind == MoveKind::Feed && m.arc.is_some()).count();
     assert_eq!(cuts(&t), cuts(&plain), "the same rings");
     assert_eq!(t.moves.len(), plain.moves.len() + 3, "three moves more: one lead-out a level");
@@ -102,12 +105,21 @@ fn a_lead_out_leaves_the_wall_before_every_lift() {
 
 #[test]
 fn a_lead_out_to_the_very_middle() {
-    // A 14 hole under a 12 mm cutter: the wall ring is 1 in radius, and a lead-out of 1 ends on the hole's axis.
-    let t = path(&params(14.0, Some(Lead::Perpendicular { length: 1.0 })));
+    // A 14 hole under a 12 mm cutter: the wall ring is 1 in radius, one ring at stepover 1, and a lead-out of 1 ends on the hole's axis.
+    let mut p = params(14.0, Some(Lead::Perpendicular { length: 1.0 }));
+    p.stepover = 1.0; // one ring so the lead-out crosses no earlier ring (#10474)
+    let t = path(&p);
     let l = lifts(&t, 1.0);
     assert_eq!(l.len(), 3);
     assert!(l.iter().all(|&(_, off)| (off - 1.0).abs() < 1e-6), "{l:?}");
     assert!(t.notes.iter().all(|n| !n.contains("no room")), "{:?}", t.notes);
+}
+
+#[test]
+fn a_lead_out_longer_than_the_stepover_is_refused_by_name() {
+    let e = circular(&region(), &params(20.0, Some(Lead::Perpendicular { length: 1.5 }))).expect_err("lead-out crosses earlier rings");
+    let s = e.to_string();
+    assert!(s.contains("lead-out") && s.contains("stepover"), "{s}");
 }
 
 #[test]
@@ -143,6 +155,7 @@ fn a_ring_already_off_the_wall_is_left_as_it_is() {
 #[test]
 fn levels_linked_at_depth_lead_out_in_the_plane_and_never_lift_from_the_wall() {
     let mut p = params(20.0, Some(Lead::Perpendicular { length: 1.5 }));
+    p.stepover = 2.0; // keep the lead-out shorter than the stepover (#10474)
     p.links.level = Link::KeepDown;
     let t = path(&p);
     let l = lifts(&t, 4.0);
