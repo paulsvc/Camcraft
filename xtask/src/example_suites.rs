@@ -7,8 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// Inputs that change what a shipped example posts: post scripts, machine files, the shipped examples
-/// themselves, the post and toolpath engines, the crates that both use, and the post gate of the app.
-const INPUTS: [&str; 9] = [
+/// themselves, the post and toolpath engines, the crates that both use, the post gate of the app, and
+/// the app's operation/stamp modules.
+const INPUTS: [&str; 10] = [
     "assets/posts/",
     "assets/machines/",
     "examples/",
@@ -19,6 +20,8 @@ const INPUTS: [&str; 9] = [
     "crates/cl/src/",
     "crates/app/src/posting",
     "crates/app/src/post_",
+    // #10569: an operation or stamp change alters what saved example projects compute, check and post.
+    "crates/app/src/operation/",
 ];
 
 /// The `crates/app/tests` binaries that post a shipped example under `examples/`, compare a shipped `.nc`
@@ -36,6 +39,14 @@ pub const SUITES: [&str; 9] = [
     "catalog_groove_part_off",
 ];
 
+/// Rooted `crates/app/tests` suites (compiled inside `tests/roots/` rather than as standalone `[[test]]`
+/// targets) that load and post saved example projects under `examples/`. Kept separate from [`SUITES`]
+/// because `roots_tests` requires every entry of [`SUITES`] to have its own `[[test]]` target (#7004).
+pub const ROOTED_SUITES: [&str; 1] = [
+    // `posted_feed.rs` loads and posts every `.camproj` under `examples/` (#10569).
+    "stock_material_in_force",
+];
+
 /// Adds the shipped-example suites (each one that exists) as whole app suites when the diff touches one
 /// of [`INPUTS`]. A listed suite that does not exist gets a line in the plan. The catalog rule (#2393) runs first, so `examples/catalog/` keeps its own reason.
 pub fn map(root: &Path, changed: &[String], whole: &mut BTreeSet<String>, why: &mut BTreeMap<String, String>, notes: &mut Vec<String>) {
@@ -43,9 +54,13 @@ pub fn map(root: &Path, changed: &[String], whole: &mut BTreeSet<String>, why: &
     let Some(hit) = changed.iter().find(|f| INPUTS.iter().any(|p| f.starts_with(p))) else {
         return;
     };
-    for bin in SUITES {
+    let listed = SUITES
+        .into_iter()
+        .map(|bin| ("SUITES", bin))
+        .chain(ROOTED_SUITES.into_iter().map(|bin| ("ROOTED_SUITES", bin)));
+    for (list, bin) in listed {
         if !root.join(format!("crates/app/tests/{bin}.rs")).is_file() {
-            notes.push(format!("  app:{bin}: NO SUITE of this name - example_suites::SUITES lists it (#3521)"));
+            notes.push(format!("  app:{bin}: NO SUITE of this name - example_suites::{list} lists it (#3521)"));
             continue;
         }
         let key = format!("app:{bin}");

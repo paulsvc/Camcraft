@@ -348,7 +348,11 @@ fn a_listed_example_suite_that_does_not_exist_is_named() {
     let p = planned(&t.0, &["crates/post/src/cnc.rs"], false);
     assert!(has(&p, "app suites: example_catalog"));
     let lost: Vec<_> = p.notes.iter().filter(|n| n.contains("NO SUITE of this name")).collect();
-    assert_eq!(lost.len(), crate::example_suites::SUITES.len() - 1, "{lost:?}");
+    assert_eq!(
+        lost.len(),
+        crate::example_suites::SUITES.len() + crate::example_suites::ROOTED_SUITES.len() - 1,
+        "{lost:?}"
+    );
     assert!(!lost.iter().any(|n| n.contains("app:example_catalog:")), "{lost:?}");
 }
 
