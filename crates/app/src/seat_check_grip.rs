@@ -163,8 +163,9 @@ impl Contact<'_> {
             return Grip::Held;
         }
         let edges = self.s.held.has_surface();
-        // A stock that stands on its edge on a top has no other word, where its edges are known.
-        let line = |p: &Range| if edges && self.top.is_some() { scan::is_round(*p, self.s.held.tol, &deep) } else { scan::draws_back(*p, self.s.held.tol, &deep) };
+        // A stock that stands on a sharp edge on a top is no round side: `on_a_line` can
+        // miss it on a cut stock too (#10588), so only a round side passes here.
+        let line = |p: &Range| if self.top.is_some() { scan::is_round(*p, self.s.held.tol, &deep) } else { scan::draws_back(*p, self.s.held.tol, &deep) };
         if pieces.iter().any(line) {
             Grip::Held
         } else if left > 0.0 && (self.s.held.exact() || !edges) {

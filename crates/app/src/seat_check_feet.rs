@@ -51,7 +51,9 @@ fn at_foot(s: &Scene, plan: &Plan, z: f64, f: Foot) -> Grip {
     };
     // A foot that is itself narrow says its own width: that is all the stock stands on.
     let shadows = Grip::worst([0, 1].into_iter().map(|of| c.grip(&on[of], |u, d| deep(of, u, d))));
-    // Where a shadow is narrow, its own reading has said what the contact is.
+    // Where a shadow is narrow on an exact surface, its own reading has said what the contact
+    // is. On a cut stock, a narrow diagonal edge can fall short of ENOUGH on one axis and look
+    // blunt in the projected shadow (#10588), so verify it as a region.
     let wide = on.iter().all(|p| scan::sum(p) > ENOUGH);
-    if shadows == Grip::Held && wide { region::of_region(&c, [f.0, f.1]) } else { shadows }
+    if shadows == Grip::Held && (wide || !s.held.has_surface()) { region::of_region(&c, [f.0, f.1]) } else { shadows }
 }

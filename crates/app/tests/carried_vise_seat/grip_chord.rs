@@ -95,3 +95,58 @@ fn thin_ribs_with_air_between_them_on_a_turned_block_say_one_rib() {
         says(&j, &name, words, &format!("{ribs} ribs"));
     }
 }
+
+/// What is said of a square bar of 20 mm over its corners that lies on one edge, `yaw`
+/// degrees from X. Setup1 faced its upper edge, and Setup2 takes it over on a block of
+/// 40 mm whose top is `under` mm below the edge. With the name of the block.
+fn cut_bar_on_its_edge(yaw: f64, under: f64) -> (String, Vec<seat_check::Finding>) {
+    use camcraft_app::commands::SetSetupStockSource;
+    use camcraft_app::setup_stock::StockSource;
+    let (world, mut h) = bare(None, None, RAW);
+    let bar = super::grip_sources::lying(&[(0.0, 10.0), (90.0, 10.0), (180.0, 10.0), (270.0, 10.0)]);
+    h.execute(&world, ImportModel::from_mesh("billet", super::grip_sources::turned(&bar, yaw, 0.0)));
+    activate(&world, &mut h, "Setup1");
+    h.execute(&world, SetStock::new(&world, super::grip_sources::model_stock(), Location::default()).expect("stock"));
+    op(&world, &mut h, "Top", SrcRef::Stock, face(19.0));
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("source"));
+    activate(&world, &mut h, "Setup2");
+    let a = Accessory::Block { length: 40.0, width: 40.0, height: 20.0 };
+    let name = put(&world, &mut h, &a, at(0.0, 0.0, -20.0 - under));
+    (name, seat_check::findings(&world))
+}
+
+#[test]
+fn a_cut_bar_on_its_edge_gets_a_finding_at_every_yaw_and_height() {
+    // #10588: 10 yaw angles x 4 block heights under the edge.
+    let yaws = [3.0, 5.0, 7.0, 10.0, 12.0, 15.0, 20.0, 30.0, 40.0, 45.0];
+    let unders = [0.008, 0.010, 0.012, 0.015];
+    let mut silent = Vec::new();
+    for yaw in yaws {
+        for under in unders {
+            let (name, all) = cut_bar_on_its_edge(yaw, under);
+            if !all.iter().any(|f| f.fixture == name && f.level == Level::Unchecked) {
+                silent.push((yaw, under, all));
+            }
+        }
+    }
+    assert!(silent.is_empty(), "{} silent rows: {silent:#?}", silent.len());
+}
+
+#[test]
+fn a_cut_bar_sitting_on_a_flat_stays_silent() {
+    use camcraft_app::commands::SetSetupStockSource;
+    use camcraft_app::setup_stock::StockSource;
+    let (world, mut h) = bare(None, None, RAW);
+    // The same square bar, turned 45 degrees about its axis so it sits flat on a face.
+    let bar = super::grip_sources::lying(&[(45.0, 10.0), (135.0, 10.0), (225.0, 10.0), (315.0, 10.0)]);
+    h.execute(&world, ImportModel::from_mesh("billet", super::grip_sources::turned(&bar, 15.0, 0.0)));
+    activate(&world, &mut h, "Setup1");
+    h.execute(&world, SetStock::new(&world, super::grip_sources::model_stock(), Location::default()).expect("stock"));
+    op(&world, &mut h, "Top", SrcRef::Stock, face(13.0));
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("source"));
+    activate(&world, &mut h, "Setup2");
+    let a = Accessory::Block { length: 40.0, width: 40.0, height: 20.0 };
+    put(&world, &mut h, &a, at(0.0, 0.0, -20.01));
+    let all = seat_check::findings(&world);
+    assert!(all.is_empty(), "{all:?}");
+}
