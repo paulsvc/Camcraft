@@ -20,11 +20,15 @@
 //! convexity rule of `rotary_ladder_carve`; no vendor source consulted.
 
 use crate::cl::{Move, MoveKind};
-use crate::geometry::Point3;
+use crate::geometry::{Point3, Triangle};
 
+use super::RoundBar;
 use super::probe::Cutter;
 use super::rotary_field::Field;
 use super::rotary_geom::{add_s, dot, p3, prior_shapes, sub, unit, Shape, V3};
+
+#[path = "rotary_prior_ceil.rs"]
+mod ceil;
 
 /// The least depth worth lowering a cell by (mm), matching `rotary_ladder_carve`.
 const STEP: f64 = 1e-3;
@@ -46,18 +50,27 @@ pub struct PriorRotaryCut<'a> {
 }
 
 /// Conservatively carve every valid move of `priors` into `f` using whole-cell
-/// convex slab sweeps (one motion at a time).
-pub(super) fn carve_all(f: &mut Field, priors: &[PriorRotaryCut<'_>], _step: f64) {
+/// convex slab sweeps (one motion at a time) bounded by per-cell upper radii.
+pub(super) fn carve_all(
+    f: &mut Field,
+    stock: (Option<&[Triangle]>, Option<RoundBar>),
+    part: &[Triangle],
+    priors: &[PriorRotaryCut<'_>],
+    _step: f64,
+) {
     let (_, _, nv, dth, nth) = f.slab_grid();
     if nv == 0 || nth == 0 {
         return;
     }
+    let Some(mut upper) = ceil::build_ceil(f, stock, part) else {
+        return;
+    };
     let edges: Vec<[(f64, f64); 2]> = (0..nth)
         .map(|j| [j as f64 * dth - 1e-9, (j + 1) as f64 * dth + 1e-9].map(|th| th.sin_cos()))
         .collect();
     let bulge = 1.0 / (0.5 * dth + 1e-9).cos();
     for cut in priors {
-        carve_one(f, cut, &edges, bulge);
+        carve_one(f, &mut upper, cut, &edges, bulge);
     }
 }
 
@@ -129,12 +142,15 @@ fn motions(moves: &[Move], apart: f64) -> Vec<(V3, V3, V3)> {
         }
     };
     for m in moves {
+        let to = match m.axis {
+            Some(a) => unit(a),
+            None => held,
+        };
         if !(m.from.is_finite() && m.to.is_finite()) {
-            held = m.axis.and_then(unit).or(held);
+            held = to;
             at = None;
             continue;
         }
-        let to = m.axis.and_then(unit).or(held);
         let start = at.filter(|p| *p == m.from).and(held);
         if m.kind != MoveKind::Rapid && m.arc.is_none() && m.rotary.is_none() {
             match (start, to) {
@@ -156,40 +172,6 @@ fn motions(moves: &[Move], apart: f64) -> Vec<(V3, V3, V3)> {
     out
 }
 
-/// Minimum distance from origin to the convex hull of 2D points (returns 0 if inside).
-fn min_radius(pts: &[(f64, f64)]) -> f64 {
-    let n = pts.len();
-    let mut best = f64::INFINITY;
-    for i in 0..n {
-        let (ax, ay) = pts[i];
-        let (bx, by) = pts[(i + 1) % n];
-        let (dx, dy) = (bx - ax, by - ay);
-        let dd = dx * dx + dy * dy;
-        let t = if dd > 1e-18 { (-(ax * dx + ay * dy) / dd).clamp(0.0, 1.0) } else { 0.0 };
-        let (cx, cy) = (ax + t * dx, ay + t * dy);
-        best = best.min((cx * cx + cy * cy).sqrt());
-    }
-    // Check if the origin lies inside the convex hull via all cross products of edges
-    // around any reference centroid (conservative: if 0 is near hull, return 0).
-    let (mut pos, mut neg) = (false, false);
-    for i in 0..n {
-        for j in (i + 1)..n {
-            for k in (j + 1)..n {
-                let (a, b, c) = (pts[i], pts[j], pts[k]);
-                let s = |p: (f64, f64), q: (f64, f64)| p.0 * q.1 - p.1 * q.0;
-                let (s1, s2, s3) = (s(a, b), s(b, c), s(c, a));
-                if s1 >= 0.0 && s2 >= 0.0 && s3 >= 0.0 {
-                    pos = true;
-                }
-                if s1 <= 0.0 && s2 <= 0.0 && s3 <= 0.0 {
-                    neg = true;
-                }
-            }
-        }
-    }
-    if pos || neg { 0.0 } else { best }
-}
-
 type Reach = ((usize, usize), Option<(isize, isize)>);
 
 /// Rows and optional column span a swept motion `(a, b, n)` can reach.
@@ -206,7 +188,7 @@ fn reach_of(f: &Field, a: V3, b: V3, n: V3, r: f64, fl: f64) -> Option<Reach> {
         let perp = add_s(w, f.u, -v);
         proj[i] = (dot(perp, f.e1), dot(perp, f.e2));
     }
-    let near = min_radius(&proj);
+    let near = ceil::hull_dist(&proj);
     if !near.is_finite() || near - r > f.top {
         return None;
     }
@@ -246,10 +228,11 @@ fn reach_of(f: &Field, a: V3, b: V3, n: V3, r: f64, fl: f64) -> Option<Reach> {
 }
 
 /// Lower cells inside `rows` × `cols` (`None`: all columns) only where all 8
-/// slab corners between `good` and `top * bulge` lie inside `holds` (#9989,
-/// matching `rotary_ladder_carve::StockField::cut_row`).
+/// slab corners between `good` and `top.max(upper[k]) * bulge` lie inside
+/// `holds` (#9989, matching `rotary_ladder_carve::StockField::cut_row`).
 fn carve_slab(
     f: &mut Field,
+    upper: &mut [f64],
     rows: (usize, usize),
     cols: Option<(isize, isize)>,
     edges: &[[(f64, f64); 2]],
@@ -267,8 +250,10 @@ fn carve_slab(
         let vs = [v0 + iv as f64 * dv - 1e-9, v0 + (iv + 1) as f64 * dv + 1e-9];
         for cj in c0..=c1 {
             let col = cj.rem_euclid(n) as usize;
+            let k = iv * nth + col;
             let (top, low) = f.cell_mp(iv, col);
-            if !(top.is_finite() && top - STEP > low) {
+            let bound = top.max(upper[k]);
+            if !(top.is_finite() && bound.is_finite() && top - STEP > low) {
                 continue;
             }
             let inside = |rho: f64| {
@@ -277,7 +262,7 @@ fn carve_slab(
                 })
             };
             let mut good = top - STEP;
-            if !(inside(good) && inside(top * bulge)) {
+            if !(inside(good) && inside(bound * bulge)) {
                 continue;
             }
             if inside(low) {
@@ -290,11 +275,15 @@ fn carve_slab(
                 }
             }
             f.set_cell_m(iv, col, good);
+            upper[k] = good;
         }
     }
 }
 
-fn carve_one(f: &mut Field, cut: &PriorRotaryCut<'_>, edges: &[[(f64, f64); 2]], bulge: f64) {
+fn carve_one(f: &mut Field, upper: &mut [f64], cut: &PriorRotaryCut<'_>, edges: &[[(f64, f64); 2]], bulge: f64) {
+    if cut.cutter.outline.is_some() || cut.cutter.undercut.is_some() || cut.cutter.pilot.is_some() {
+        return;
+    }
     if !(cut.margin.is_finite() && cut.margin >= 0.0) {
         return;
     }
@@ -320,7 +309,7 @@ fn carve_one(f: &mut Field, cut: &PriorRotaryCut<'_>, edges: &[[(f64, f64); 2]],
             continue;
         }
         let d = sub(b, a);
-        carve_slab(f, rows, cols, edges, bulge, |p| pieces.iter().any(|s| shape_holds(s, d, p)));
+        carve_slab(f, upper, rows, cols, edges, bulge, |p| pieces.iter().any(|s| shape_holds(s, d, p)));
     }
 }
 

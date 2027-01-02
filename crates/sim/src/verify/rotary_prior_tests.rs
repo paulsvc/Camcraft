@@ -1,7 +1,7 @@
 //! Unit pins for `verify::rotary_prior` (#9989): whole-cell convex slab
 //! carving, endpoints-only rule for turning/unposed/disconnected moves,
 //! margin enforcement, and every concrete counterexample from #10555 review
-//! (8309782445 and flaming-rev-10555).
+//! (8309782445, 8310522428, and 8312542150).
 //!
 //! Provenance: our own cylindrical bar fixtures; no vendor material.
 

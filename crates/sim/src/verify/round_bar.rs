@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 
 use super::rapids::RINGS;
-use super::rotary_geom::{Shape, V3, dot, p3, sub};
+use super::rotary_geom::{Shape, V3, add_s, dot, p3, sub};
 use crate::geo2d::Point2;
 use crate::geometry::{Aabb, Point3, Triangle};
 
@@ -157,6 +157,18 @@ impl RoundBar {
         let half = self.radius * (1.0 - lean * lean).max(0.0).sqrt();
         let to = from + lean * self.length;
         (from.min(to) - half, from.max(to) + half)
+    }
+
+    /// An upper bound on the bar's radius about the rotary line `(o, u)` when
+    /// the bar is coaxial with it (within 1e-6 mm total offset + tilt run);
+    /// `None` for an off-axis or tilted bar (#9989).
+    pub(super) fn coaxial(&self, o: V3, u: V3) -> Option<f64> {
+        let d = sub(p3(self.start), o);
+        let off = add_s(d, u, -dot(d, u));
+        let ax = p3(self.axis);
+        let ax_perp = add_s(ax, u, -dot(ax, u));
+        let drift = dot(off, off).sqrt() + dot(ax_perp, ax_perp).sqrt() * self.length;
+        (drift.is_finite() && drift <= 1e-6).then_some(self.radius + drift)
     }
 
     /// A way that no point of the bar is farther than, from the line or the

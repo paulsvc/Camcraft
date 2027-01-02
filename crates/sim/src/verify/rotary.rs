@@ -166,7 +166,7 @@ pub fn rotary_hits_after(
         return unjudged(first_cut, EnvelopeUnjudgedWhy::Unjudgeable);
     }
     if !priors.is_empty() {
-        carve_all(&mut f, priors, law.step);
+        carve_all(&mut f, (stock, round), part, priors, law.step);
     }
     let fl = cutter.flute_len;
     let pilot = cutter.pilot_band();
