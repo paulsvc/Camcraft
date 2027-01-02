@@ -268,13 +268,15 @@ pub(super) fn r_plane_open(
     // 6564841833, below) shows no hole either: it blocks no refusal, but
     // it still blocks the credit, and the note names the worst read (P3b).
     let offsets = drills.place_offsets();
+    let first_off = usize::from(drills.first_off());
     let mut floor = f64::NEG_INFINITY;
     let mut read_max = f64::NEG_INFINITY;
     let mut all_covered = true;
+    let mut running = None;
     for (i, list) in drills.each().enumerate() {
         // #9850 review 6567953595: a disabled Copy 1 posts no rapid - its
         // phantom place asks no question and blocks no credit.
-        if i < usize::from(drills.first_off()) {
+        if i < first_off {
             continue;
         }
         match drilled_floor(list, at, r_z, body) {
@@ -297,7 +299,7 @@ pub(super) fn r_plane_open(
                 let off = offsets.get(i).copied().unwrap_or([0.0; 3]);
                 let at_place = Point2::new(at.x + off[0], at.y + off[1]);
                 let top = match grid.and_then(|p| p.per_place) {
-                    Some(g) => PriorRead { dex: g, per_place: None, revolved: false }.surface(at_place, body),
+                    Some(g) => g.surface_for(i - first_off, at_place, body, &mut running),
                     // #9850 review 6567953595 BLOCKER 2: while a copy stands
                     // off, the merged grid answers no place's question - it
                     // carries the off copy's same-folder cut at its base

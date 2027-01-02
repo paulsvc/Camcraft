@@ -8,7 +8,7 @@ use std::hash::Hasher;
 use flecs_ecs::prelude::World;
 
 use super::across::{Bounds, Chain, carried_body, round_rim::cut_side};
-use super::copies::{Seen, V, reach};
+use super::copies::{PlaceGrids, Seen, V, reach};
 use super::plate::{Plate, Rect};
 use super::stock_state::{self, Keyed, Source};
 use super::{PriorPlan, atoms, nose_tips, setup_sure, sweep};
@@ -97,11 +97,11 @@ impl PriorPlan {
     ///
     /// # Errors
     /// The first refusal of the grid.
-    pub(crate) fn place_grids(&self) -> Result<Option<Dexel>, String> {
+    pub(crate) fn place_grids(&self) -> Result<Option<PlaceGrids>, String> {
         match &self.world {
             Some(plan) => {
                 camcraft_motion::cancel::check_inner().map_err(|e| e.to_string())?;
-                plan.read(Reading::Left).map(Some)
+                plan.first.read(Reading::Left).map(|first| Some(PlaceGrids::new(first, plan.later.clone())))
             }
             None => Ok(None),
         }

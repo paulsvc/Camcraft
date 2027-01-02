@@ -292,7 +292,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // grid refuses the generation: the merged read is not the safe side -
     // it carries a disabled Copy 1's phantom cut and double-shifts each
     // copy, and either can clear a place that stands on uncut metal.
-    let per_place: Option<crate::stock_sim::Dexel> = if drills_ahead.folded() {
+    let per_place: Option<crate::rest::PlaceGrids> = if drills_ahead.folded() {
         match verify_prior.as_ref() {
             Some(p) => p.place_grids().map_err(GenError::Invalid)?,
             None => None,
@@ -304,7 +304,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         Some(yw) => {
             let o2 = crate::geo2d::Point2::new(yw.origin[0], yw.origin[1]);
             match per_place {
-                Some(g) => Some(g.rotated_z_conservative(o2, -yw.yaw_rad).map_err(|e| GenError::Invalid(e.to_string()))?),
+                Some(g) => Some(g.rotated_z(o2, -yw.yaw_rad).map_err(|e| GenError::Invalid(e.to_string()))?),
                 None => None,
             }
         }

@@ -171,6 +171,9 @@ mod rim_hole_folder_9850;
 mod rim_hole_delta_9850;
 #[path = "drill_prior/rim_hole_place_one_9850.rs"]
 mod rim_hole_place_one_9850;
+// #10489: pattern order "by part" must not credit a later copy's cut for an earlier copy's R plane.
+#[path = "drill_prior/by_part_r_plane_10489.rs"]
+mod by_part_r_plane_10489;
 // #9850: the later review rows of the rim hole credit.
 #[path = "drill_prior/rim_hole_rows_9850.rs"]
 mod rim_hole_rows_9850;

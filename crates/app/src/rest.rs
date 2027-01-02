@@ -96,6 +96,7 @@ pub use stock_state::{chain_misses, op_sweeps};
 pub(crate) use stock_state::reset as reset_stock_chain;
 #[cfg(test)]
 pub(crate) use stock_state::tests as stock_chain_test_fixtures;
+pub(crate) use copies::PlaceGrids;
 pub use pilots::{drills_ahead, turned_ahead, turned_ahead_named, DrillAhead, DrillsAhead, TurnedAhead};
 pub use staged::{prior_simulations, stage as stage_prior, StagedPrior};
 pub(crate) use across::{standing_from, standing_start};
@@ -248,7 +249,7 @@ pub struct PriorPlan {
     /// the world frame - the per-place grid of the R plane law, read at
     /// each enabled place's own offset. `None` for an operation in no
     /// folder, for a carried chain, and where the work is too much.
-    world: Option<Box<PriorPlan>>,
+    world: Option<Box<copies::WorldPlan>>,
 }
 
 impl PriorPlan {

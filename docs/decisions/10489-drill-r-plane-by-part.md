@@ -1,0 +1,25 @@
+## #10489 - Exclude later-copy cuts from the Drill R plane world grid in pattern order "by part"
+
+- **What `main` (`63f2e326fcb6c70d00335a3844fd6552b84dd7a0`) actually did:**
+  - On the 100 x 30 upright round with a pilot hole `Hole1` (arming `r_plane_open`), a circular pocket `Circ1` and drill `Second` in a 2-place `ByPart` folder where `Circ1` copy 2 opens `Second`'s copy 1 rim position `spot(0.05)` (and in the split whole-stock case where `Circ1` copy 2 faces the whole round):
+    - **Generation:** **did NOT refuse** by the R plane law — all four `ByPart` probes generated cleanly because `world::unshifted` included copy 2's cut in the world grid.
+    - **Post gate:** **blocked**, NOT silent — every `ByPart` probe emitted `Warning::RapidInStock { at: 0 }` and `posting::post_setup_unwritten` returned `Err("post blocked - 2 warning(s): Second: rapid move 0 travels through stock (below the clearance plane, or at it below the stock top); ...")`. So `main` did not post a rapid through metal with no finding, and priority stays `P3`.
+  - On the interior / non-rim probe at `(52.95, 0)`, `(30, 0)`, and `(28, 0)` (where the mesh facet met the tool disc), `r_plane_clear` refused first with `R plane Z 12.000 is below the stock top Z 30.000` from the copy-merged grid.
+  - Note: in the `ByTool` probe at `spot(0.05)` with `Circ1` copy 2 (not copy 1) opening `spot(0.05)`, the R plane law cleared place 1 and `Second` generated, while verify still emitted 1 `Warning::RapidInStock { at: 0 }` because the verify path reads the copy-merged grid rather than copy 2's cut.
+- **What was decided:**
+  - Track `by_part: bool` on `rest::copies::Placing` (from `def.order_mode == PatternOrder::ByPart`).
+  - Split the world-frame program in `rest::copies_world::unshifted` into `WorldChains { first, later }`:
+    - For `ByTool`: unchanged — `first` holds all enabled copies of every cutting op ahead, and `later` is empty.
+    - For `ByPart`: `first` holds other ops ahead at all enabled places plus same-folder ops ahead at enabled copy `0` only; `later[k]` holds same-folder ops ahead moved to enabled copy `k + 1`.
+  - Keep `whole_stock_grid` reading `PlaceGrids::first()` so neither `whole_stock_grid` nor copy `0` ever sees a later copy's cut.
+  - Advance `PlaceGrids::surface_for(copy, q, r, &mut running)` sequentially for `ByPart` copies `k >= 1` using a single running `Dexel` clone (preserving `wcs_yaw` by retaining the unrotated `first` grid when both `ByPart` and `wcs_yaw` are active). If a step fails to simulate, return `None` (unknown material stays refused).
+  - Include `b"by-part-10489"` in `rest::copies::term` only when `p.by_part && chain.ops().any(|a| a.cut && p.with(a))`, so `ByTool` stamps remain bit-for-bit unchanged while toggling `ByTool` <-> `ByPart` invalidates stale caches.
+  - Also load moves for same-folder cutting ops (`p.with(a)`) in `rest::copies::credited` before calling `world::unshifted`: previously `load_moves` skipped `p.with(a)`, leaving same-folder ops empty in the world chain so copy 2 of a `ByPart` job could not see its own copy 2 pocket before drilling.
+- **Why:**
+  - In `ByPart` order (`posting_pattern::plan`), all members execute at copy `k` before any member executes at copy `k + 1`. Reading copy `k + 1`'s cut while checking copy `k` (or while running `whole_stock_grid`) credited material removal that has not occurred yet.
+  - Advancing one running `Dexel` avoids allocating up to 256 grid clones in large folders and keeps `PriorRead` `Clone + Copy` and pure across cycles and `#5613` note checks.
+- **What was considered and dropped:**
+  - Storing only copy `0` for all `ByPart` copies: dropped because it would falsely refuse a valid `ByPart` folder where copy `2` of a pocket opens copy `2` of a drill before copy `2` of the drill runs.
+  - Storing `Vec<Dexel>` with one grid per enabled copy: dropped because `MOST_COPIES` is 256 and cloning a full dexel grid per copy wastes memory when `r_plane_open` walks copies in ascending order.
+- **Cost to change later:**
+  - Low and local to `crates/app/src/rest/copies_world.rs`, `copies.rs`, `plan.rs`, `highest.rs`, and the three small call sites in `operation/drill_prior.rs`, `drill_r_plane.rs`, `drill_top.rs`, and `generate.rs`.

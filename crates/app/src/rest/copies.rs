@@ -28,6 +28,7 @@ use super::{BehindClip, others::{cut_ahead, shown_outside, shows}};
 use super::plate::{Plate, Rounding, in_one_block};
 use crate::geometry::Point3;
 use crate::pattern_folder::{enabled_offsets, folders, offsets};
+use crate::schema::PatternOrder;
 use crate::stock_sim::{self, CarryTurn};
 
 pub(crate) type V = [f64; 3];
@@ -56,6 +57,8 @@ pub(super) struct Placing {
     pub(super) own: Vec<(u32, V)>,
     /// Copy 1 is off.
     pub(super) first_off: bool,
+    /// The folder posts in order "by part" (all members at copy 1, then copy 2, ...).
+    pub(super) by_part: bool,
     /// The members of the same folder.
     pub(super) same: HashSet<String>,
     /// The members of the other folders with the shifts of their copies.
@@ -76,15 +79,15 @@ impl Placing {
         active.retain(|(_, def)| !def.suppressed);
         let rounding = Rounding::of(active.iter().filter(|(_, def)| !def.members.is_empty()).map(|(_, def)| &def.kind));
         let at = active.iter().position(|(_, def)| def.members.iter().any(|m| m == name));
-        let (folder, mut own, same) = at.map(|at| active.swap_remove(at)).map_or_else(
-            || (String::new(), vec![(1, [0.0; 3])], Vec::new()),
-            |(folder, def)| (folder, enabled_offsets(&def), def.members),
+        let (folder, mut own, same, by_part) = at.map(|at| active.swap_remove(at)).map_or_else(
+            || (String::new(), vec![(1, [0.0; 3])], Vec::new(), false),
+            |(folder, def)| (folder, enabled_offsets(&def), def.members, def.order_mode == PatternOrder::ByPart),
         );
         let first_off = !own.iter().any(|(_, o)| near(*o, [0.0; 3]));
         if first_off { own.insert(0, (1, [0.0; 3])) }
         let shifts = |def| enabled_offsets(def).into_iter().map(|(_, o)| o).collect::<Vec<_>>();
         let others = active.iter().flat_map(|(_, def)| def.members.iter().map(|m| (m.clone(), shifts(def)))).collect();
-        Self { folder, own, first_off, same: same.into_iter().collect(), others, rounding }
+        Self { folder, own, first_off, by_part, same: same.into_iter().collect(), others, rounding }
     }
 
     /// No other folder has a member.
@@ -190,13 +193,14 @@ pub(super) fn reach(a: &Ahead, turns: &[CarryTurn]) -> Option<[f64; 4]> {
 pub(super) enum Credited {
     /// The operations that cut each copy in the same way (all of them outside of a folder).
     Whole(Chain),
-    /// What cuts each copy in the same way, the rest as each copy sees it, and all in the world frame (#9850).
-    Copies(Chain, Vec<Seen>, Option<Chain>),
+    /// What cuts each copy in the same way, the rest as each copy sees it, and all in the world frame (#9850, #10489).
+    Copies(Chain, Vec<Seen>, Option<world::WorldChains>),
 }
 
 #[path = "copies_world.rs"]
 mod world;
-pub(super) use world::{back, moved};
+pub(crate) use world::PlaceGrids;
+pub(super) use world::{WorldPlan, back, moved};
 
 /// What one copy sees of the operations that do not cut them all in the same way, and of the other places of the ones that
 /// do; and the plate that it stands on with the first place. The first place has the whole program ahead, at its own place.
@@ -214,7 +218,7 @@ pub(super) fn credited(world: &World, name: &str, setup: Option<&str>, with_move
     }
     let mut chain = chain;
     if !with_moves {
-        for a in chain.segments.iter_mut().flat_map(|s| s.ops.iter_mut()).filter(|a| a.cut && !p.with(a)) {
+        for a in chain.segments.iter_mut().flat_map(|s| s.ops.iter_mut()).filter(|a| a.cut) {
             load_moves(world, std::slice::from_mut(a));
         }
     }
@@ -343,7 +347,8 @@ fn seen_by_each(world: &World, (p, name, setup): (&Placing, &str, Option<&str>),
 pub(super) fn term(world: &World, name: &str, setup: Option<&str>, chain: &Chain) -> Option<u64> {
     let p = Placing::of(world, name)?;
     let declared = declares(world, chain);
-    if declared.is_none() && !chain.ops().any(|a| a.cut && !p.with(a)) {
+    let by_part_with = p.by_part && chain.ops().any(|a| a.cut && p.with(a));
+    if declared.is_none() && !by_part_with && !chain.ops().any(|a| a.cut && !p.with(a)) {
         return None;
     }
     let mut h = std::hash::DefaultHasher::new();
@@ -352,6 +357,9 @@ pub(super) fn term(world: &World, name: &str, setup: Option<&str>, chain: &Chain
         crate::operation::write_setup_stock(world, Some(&setup), &mut h)?;
     }
     h.write(b"camcraft-pattern-copies-9270");
+    if by_part_with {
+        h.write(b"by-part-10489");
+    }
     write_step(world, &p, name, setup, chain, &mut h);
     super::on_the_table::write(world, name, setup, &mut h);
     let put = |places: &mut dyn Iterator<Item = V>, h: &mut std::hash::DefaultHasher| {

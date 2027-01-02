@@ -43,10 +43,12 @@ pub fn prior_plan(world: &World, name: &str, setup: Option<&str>, tool_r: f64) -
                 // The first place is read as it is in no folder.
                 copies.push(if copies.is_empty() { plan } else { plan.proved() });
             }
-            // #9850 review 6567953595 BLOCKER 2: the program ahead in the world frame, for the R plane law's
+            // #9850 review 6567953595 BLOCKER 2, #10489: the program ahead in the world frame, for the R plane law's
             // per-place read. `None` for a carried chain or where the work is too much; the law then reads no
             // per-place grid, and a copy that stands off refuses.
-            let world_plan = world_chain.map(|w| seen_plan(world, setup, min_r, w, at)).transpose()?;
+            let world_plan = world_chain
+                .map(|w| Ok::<_, String>(super::copies::WorldPlan { first: seen_plan(world, setup, min_r, w.first, at)?, later: w.later }))
+                .transpose()?;
             let bare = Chain { segments: common.segments.iter().map(|s| Segment { setup: s.setup.clone(), turn: s.turn, ops: Vec::new() }).collect() };
             let plan = match plan_of(world, setup, min_r, (common, None), at)? {
                 Some(plan) => plan,

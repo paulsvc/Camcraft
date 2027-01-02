@@ -164,7 +164,7 @@ pub(super) fn read_at_or_under(pb: Option<f64>, r_z: f64) -> bool {
 pub(super) fn whole_stock_grid(prior: Option<PriorRead<'_>>, folded: bool, first_off: bool) -> Option<&Dexel> {
     let p = prior?;
     match p.per_place {
-        Some(world) if folded => Some(world),
+        Some(world) if folded => Some(world.first()),
         _ if folded && first_off => None,
         _ => Some(p.dex),
     }

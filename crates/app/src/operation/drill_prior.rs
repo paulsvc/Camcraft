@@ -225,7 +225,7 @@ pub(super) struct PriorRead<'a> {
     /// operation in no folder, for a carried chain, and where the work is
     /// too much: the merged grid is then the per-place read as well, but
     /// only while Copy 1 is on.
-    pub per_place: Option<&'a Dexel>,
+    pub per_place: Option<&'a crate::rest::PlaceGrids>,
     pub revolved: bool,
 }
 
