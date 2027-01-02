@@ -323,3 +323,57 @@ fn a_small_round_in_a_rounded_mesh_is_the_mouth() {
         }
     }
 }
+
+/// #10516: M12 bore mouth with a fine 0.08 mm round under a drafted wall.
+/// The work `opens` does per face of the mouth must not grow with the ring count.
+#[test]
+fn a_fine_m12_mouth_under_a_drafted_wall_visits_each_face_bounded_times() {
+    use crate::verify::thread_opening::wall::{reset_opens_visits, take_opens_visits};
+    let (minor, major) = (5.052_725, 6.0);
+    let m12 = |exit, floor| ThreadBore {
+        xy: Point2::new(0.0, 0.0),
+        minor,
+        major,
+        top: MOUTH,
+        exit,
+        opening_floor: floor,
+        wall: None,
+        insert: None,
+    };
+    let build = |n: usize, full: f64, draft_deg: f64| {
+        let arc = round(minor, MOUTH, 0.08, full, n);
+        let (w, z) = arc[0];
+        let h = 4.0;
+        let mut p = vec![(w + h * draft_deg.to_radians().tan(), z + h), (w, z)];
+        p.extend(&arc[1..]);
+        p.push((minor, 0.0));
+        body(&p)
+    };
+    let measure = |faces: &[Triangle], bore: ThreadBore| {
+        reset_opens_visits();
+        let map = wall_facets(faces, &[bore]);
+        let visits = take_opens_visits();
+        let mouth_faces = faces.iter().filter(|t| {
+            let (lo, hi) = heights(t);
+            lo >= MOUTH - 1e-9 && hi > lo && hi <= MOUTH + 0.08 + 1e-9
+        }).count();
+        (visits, mouth_faces, map.len())
+    };
+    let mut worst = Vec::new();
+    for (full, draft) in [(90.0, 2.0), (28.0, 2.0), (90.0, 0.5), (28.0, 0.5)] {
+        for bore in [m12(Some(0.0), None), m12(None, Some(8.0))] {
+            let mut ratios = Vec::new();
+            for n in [24, 120] {
+                let faces = build(n, full, draft);
+                let (visits, mouth_faces, granted) = measure(&faces, bore);
+                let per_face = visits as f64 / mouth_faces.max(1) as f64;
+                eprintln!("full={full} draft={draft} bore_exit={:?} n={n}: visits={visits} mouth={mouth_faces} granted={granted} per_face={per_face:.2}", bore.exit);
+                ratios.push(per_face);
+            }
+            if ratios[1] > ratios[0] * 1.1 + 1.0 || ratios[1] > 4.0 {
+                worst.push((full, draft, bore.exit, ratios));
+            }
+        }
+    }
+    assert!(worst.is_empty(), "visits per face grew or exceeded bound: {worst:?}");
+}
