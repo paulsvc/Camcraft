@@ -556,8 +556,9 @@ too tight for the cutter in control mode.
 
 </div>
 
-**Common refusals:** "the bore is narrower than the tool - switch Side to
-Outside or pick a smaller tool"; "cannot cut the gap at (x, y): it is
+**Common refusals:** "the bore is narrower than the tool - pick a smaller
+tool (use Side: Outside only if this contour is an outer profile, not a
+hole)"; "cannot cut the gap at (x, y): it is
 narrower than the tool's ... diameter"; "a Contour's open boundary must be
 an open chain"; "<control|wear> compensation does not ride a <Ramp|Helix> <entry|level transition>".
 
