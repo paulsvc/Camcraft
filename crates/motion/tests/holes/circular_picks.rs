@@ -216,18 +216,16 @@ fn each_exit_ray_ends_one_turn_and_no_feeds_cross() {
     }
 }
 
-/// A link that may not stay down that long lifts, and the last ring is
-/// entered on the exit ray.
+/// #10522: when the plain half circle fits within the stay-down limit (6 pi
+/// = 18.85 mm <= 19 mm) but the turn link does not, lifting onto the finished
+/// wall ring would plunge into uncut stock, so the exit point is refused by name.
 #[test]
-fn a_link_over_the_stay_down_limit_lifts_to_the_exit_ray() {
+fn a_link_over_the_stay_down_limit_refuses_a_wall_plunge() {
     let mut p = params(PassStart::Inside, true);
     // The plain half circles are at most 6 pi long; the turn is longer.
     p.links.max_stay_down = 19.0;
-    let t = cut(&p, &picks(Some(at(0.0, 5.0)), Some(at(90.0, 5.0))));
-    let down = t.moves.iter().rev().find(|m| m.kind == MoveKind::Plunge).expect("a plunge").to;
-    assert!(near(angle(down.x, down.y), 90.0, SEAT_TOL), "{down:?}");
-    assert!((turned_on(&t, 7.0, -2.0) - 360.0).abs() < 0.01);
-    no_crossing(&t, "lifted");
+    let r = why(circular_picked(&region(), &p, &picks(Some(at(0.0, 5.0)), Some(at(90.0, 5.0)))));
+    assert!(r.contains("the exit point ("), "{r}");
 }
 
 /// The helix of a one-ring circle that winds against the cut stands beside

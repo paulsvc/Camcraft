@@ -141,3 +141,28 @@ fn the_opposite_exit_ray_posts_at_each_yaw_of_the_work_frame() {
     }
     assert!(held.is_empty(), "{} of 80 jobs are held:\n{}", held.len(), held.join("\n"));
 }
+
+/// #10522 (Job 3): in a turned work frame, the planner refuses the crossing
+/// exit point by name instead of letting the post hold it with crossed moves.
+#[test]
+fn a_long_lead_out_in_a_turned_work_frame_is_refused_by_the_planner() {
+    let job = Job { radius: 8.849, stepover: 3.0, ..MM };
+    let yaw = -23.786_f64;
+    let half = (0.5 * yaw).to_radians();
+    for start in [None, Some(90.0)] {
+        let mut s = server(&job, "inside", true);
+        must(&mut s, "set_wcs", json!({ "origin": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, half.sin(), half.cos()] }));
+        let mut picks = json!({ "exit": [on_ray(&job, 182.528)] });
+        if let Some(a) = start {
+            picks["start"] = json!([on_ray(&job, a)]);
+        }
+        must(&mut s, "edit_operation", json!({ "name": "Cir", "params": {
+            "entry": "helix", "helix_radius": 1.0,
+            "links": { "approach": { "lead_out": { "perpendicular": { "length": 4.64 } } } },
+            "picks": picks
+        } }));
+        let (bad, r) = call(&mut s, "generate", json!({}));
+        let text = r["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(bad && text.contains("the exit point ("), "start {start:?}: expected generate refusal naming exit point, got bad={bad}: {text}");
+    }
+}

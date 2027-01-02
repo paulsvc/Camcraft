@@ -134,8 +134,12 @@ pub(super) fn reach(
 ) -> Result<Toolpath, GenError> {
     let first = run(seat);
     let Some(q) = picks.exit else { return first };
-    // The law the post is held by, at the tolerance the verifier reads it.
-    let clear = |t: &Toolpath| verify_crossed_pairs(t, ARC_FIT_TOL).is_empty();
+    // The law the post is held by, at the tolerance the verifier reads it,
+    // plus the exact check for an Inside-first lead-out that crosses the
+    // inner ring (which can read as orient == 0.0 on a chord joint in the
+    // unrotated frame and flip nonzero once the work frame turns, #10522).
+    let lead_crosses = lead_out_crosses_ring(p);
+    let clear = |t: &Toolpath| !lead_crosses && verify_crossed_pairs(t, ARC_FIT_TOL).is_empty();
     // A lift that ends in a plunge into the stock, on the finished wall, is no
     // way to the exit point.
     let plunges = |t: &Toolpath| t.notes.iter().any(|n| n == LIFT_INTO_STOCK);
@@ -171,13 +175,28 @@ pub(super) fn reach(
     })
 }
 
+/// Does an Inside-first flat Circular's perpendicular lead-out cross the
+/// inner ring beside the wall ring? When it passes through the exact joint
+/// between two arcs of that ring, `orient` can be `0.0` before a work-frame
+/// rotation and nonzero after it (#10522).
+fn lead_out_crosses_ring(p: &CircularParams) -> bool {
+    if p.pass_start != super::PassStart::Inside {
+        return false;
+    }
+    let Some(Lead::Perpendicular { length }) = p.links.approach.lead_out else {
+        return false;
+    };
+    let rc = p.radius - (p.tool_diameter * 0.5 + p.stock_to_leave);
+    rc > p.stepover && length > p.stepover && length <= rc + 1e-9
+}
+
 /// What crosses on the way to the exit point, and what to change. A lead-out
 /// is named only where one is set.
 fn crossing_words(p: &CircularParams) -> &'static str {
     match p.links.approach.lead_out {
         Some(Lead::Perpendicular { length }) if length >= p.stepover => {
             "the way to it, or the lead-out from it, crosses a feed move at the same depth; \
-             move the exit point, make the lead-out shorter than the stepover"
+             make the lead-out shorter than the stepover, move the exit point"
         }
         Some(Lead::Perpendicular { .. }) => {
             "the way to it, or the lead-out from it, crosses a feed move at the same depth; \

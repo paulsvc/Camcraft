@@ -326,3 +326,64 @@ fn a_lead_out_under_the_stepover_never_plunges_on_the_wall() {
     }
     assert!(refused > 0, "the fixture reaches the refusal");
 }
+
+/// #10522: a stepover of 0.9 x the tool radius (Job 1) and a stay-down limit
+/// between the plain and turn link lengths (Job 2) must not turn a stay-down
+/// link into a plunge on the finished wall ring: each ray either has no wall
+/// plunge or is refused by name. Also checks Job 2's limit-10 control lifts.
+#[test]
+fn job_1_and_job_2_never_add_a_plunge_on_the_wall_ring() {
+    let reg = Region::new(vec![Loop::new(vec![
+        Point2::new(-20.0, -20.0), Point2::new(24.0, -20.0), Point2::new(24.0, 26.0), Point2::new(-20.0, 26.0),
+    ]).unwrap()]).unwrap();
+    let ray = |deg: f64| {
+        let t = deg.to_radians();
+        Some(Point2::new(2.0 + 5.0 * t.cos(), 3.0 + 5.0 * t.sin()))
+    };
+    let wall_downs = |t: &Toolpath, rc: f64| {
+        t.moves.iter().filter(|m| m.to.z < m.from.z - 1e-9 && m.to.z < 10.0 && ((m.to.x - 2.0).hypot(m.to.y - 3.0) - rc).abs() < 1e-3).count()
+    };
+    let mut job1 = params(6.75, true);
+    (job1.center, job1.stepover, job1.top_z, job1.bottom_z, job1.stepdown, job1.clearance_z) =
+        (Point2::new(2.0, 3.0), 2.7, 10.0, 6.0, 4.0, 12.0);
+    let plain1 = circular_picked(&reg, &job1, &CircularPicks { start: ray(90.0), exit: None, z_unread: false }).unwrap();
+    assert_eq!(wall_downs(&plain1, 6.75), 0, "job 1 start alone at 90");
+    let mut refused1 = 0;
+    for deg in (0..16).map(|k| 22.5 * f64::from(k)).chain([52.0]) {
+        match circular_picked(&reg, &job1, &CircularPicks { start: ray(90.0), exit: ray(deg), z_unread: false }) {
+            Ok(t) => assert_eq!(wall_downs(&t, 6.75), 0, "job 1 exit {deg}: plunge on wall"),
+            Err(e) => {
+                assert!(e.to_string().contains("the exit point ("), "job 1 exit {deg}: {e}");
+                refused1 += 1;
+            }
+        }
+    }
+    assert!(refused1 > 0, "job 1 refuses the exit ray where UNCUT_STOCK fires");
+    for climb in [true, false] {
+        let mut job2 = params(7.0, climb);
+        (job2.center, job2.top_z, job2.bottom_z, job2.stepdown, job2.clearance_z) =
+            (Point2::new(2.0, 3.0), 10.0, 2.0, 8.0, 12.0);
+        job2.links.max_stay_down = 25.0;
+        let plain2 = circular_picked(&reg, &job2, &CircularPicks { start: ray(90.0), exit: None, z_unread: false }).unwrap();
+        assert_eq!(wall_downs(&plain2, 7.0), 0, "job 2 climb {climb} start alone");
+        match circular_picked(&reg, &job2, &CircularPicks { start: ray(90.0), exit: ray(200.0), z_unread: false }) {
+            Ok(t) => assert_eq!(wall_downs(&t, 7.0), 0, "job 2 climb {climb}: plunge on wall"),
+            Err(e) => assert!(e.to_string().contains("the exit point ("), "job 2 climb {climb}: {e}"),
+        }
+        job2.links.max_stay_down = 10.0;
+        let lifted = circular_picked(&reg, &job2, &CircularPicks { start: ray(90.0), exit: ray(200.0), z_unread: false }).unwrap();
+        assert!(wall_downs(&lifted, 7.0) > 0, "job 2 climb {climb} limit 10 still lifts as without a point");
+    }
+}
+
+/// #10522: with a lead-out longer than the stepover, the refusal names the
+/// shorter lead-out before "move the exit point".
+#[test]
+fn a_long_lead_out_refusal_names_the_lead_out_first() {
+    let mut p = params(7.0, true);
+    p.links.approach.lead_out = Some(Lead::Perpendicular { length: 3.0 });
+    let e = way(&p, 90.0, 200.0).expect_err("lead-out over stepover is refused").to_string();
+    let shorter = e.find("make the lead-out shorter than the stepover").expect("names shorter lead-out");
+    let move_it = e.find("move the exit point").expect("names moving the exit point");
+    assert!(shorter < move_it, "shorter lead-out must come before move the exit point: {e}");
+}

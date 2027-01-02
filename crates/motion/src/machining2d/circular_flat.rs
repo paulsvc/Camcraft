@@ -167,6 +167,12 @@ pub(in super::super) fn ring_link(
     };
     let length = if plain { PI * r_arc } else { circular_turn::length(at, &arcs, disk.climb) };
     if !m.links.within_stay_down(length) {
+        if !plain {
+            let plain_len = 0.5 * PI * (dist(at, disk.center) + dist(e, disk.center));
+            if m.links.within_stay_down(plain_len) {
+                circular_turn::note_plunge(b, &disk, m, e, z);
+            }
+        }
         return Err(TOO_LONG);
     }
     let r = m.tool_r();
@@ -192,6 +198,9 @@ pub(in super::super) fn ring_link(
         .iter()
         .all(|&q| rl.in_air(q) || plunge_law::column_cleared(b.moves(), q, z, reach))
     {
+        if !plain {
+            circular_turn::note_plunge(b, &disk, m, e, z);
+        }
         return Err(UNCUT_STOCK);
     }
     for (c, to) in arcs {
