@@ -33,7 +33,7 @@ use crate::verify::{Cutter, InTheWay, Warning, WayOut};
 /// Up on a machine whose table does not turn the part.
 const UP: [f64; 3] = [0.0, 0.0, 1.0];
 /// A tool closer to the way up than this leaves along itself (the cosine).
-const ALONG_ITSELF: f64 = 1.0 - 1e-9;
+pub(crate) const ALONG_ITSELF: f64 = 1.0 - 1e-9;
 
 /// What the posted way out of `op` meets: at most one finding for the part or
 /// the stock, and one for the fixtures. `script` is the text of the post when
@@ -142,7 +142,7 @@ pub(super) fn last_position(path: &Toolpath) -> Option<(Point3, [f64; 3])> {
 }
 
 /// The tool as the solid law reads it: its own tip, its drawn neck and body.
-pub(super) fn cutter_of(world: &World, op: &Operation) -> Result<Cutter, String> {
+pub(crate) fn cutter_of(world: &World, op: &Operation) -> Result<Cutter, String> {
     let entity = model::find_by_name(world, &op.tool).ok_or("the tool is gone")?;
     let tool = model::tool_of(world, &entity).ok_or("the tool is gone")?;
     let stored = tool.geom();

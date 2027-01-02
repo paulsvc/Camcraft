@@ -45,6 +45,8 @@ fn saved_before_9901(post: &str) -> String {
 
 #[path = "fixture_table_stands_random_tests.rs"]
 mod random;
+#[path = "fixture_table_stands_way_down_tests.rs"]
+mod way_down;
 
 /// The job of the issue in a world: `path` with a clamp of the document that stands still, on machine `m`.
 fn job(post: &str, m: &Machine, path: Toolpath, steel: FixtureBox) -> flecs_ecs::prelude::World {

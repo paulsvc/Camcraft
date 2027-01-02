@@ -534,6 +534,8 @@ mod stock_shape;
 pub mod nose;
 #[path = "posting_first_turn.rs"]
 mod first_turn;
+#[path = "posting_standing_way_down.rs"]
+pub(crate) mod standing_way_down;
 #[path = "posting_index_swing.rs"]
 pub mod index_swing;
 #[path = "posting_swing_standing.rs"]
@@ -1076,6 +1078,8 @@ pub fn fixture_findings(world: &World) -> Result<FixtureFindings, String> {
     })?;
     // #9993: the turn to the first pose has no move of its own in the path.
     first_turn::add(world, &mut hits, &mut unjudged);
+    // #10521: the way straight down to the first point beside a standing B table.
+    standing_way_down::add_findings(world, &mut hits, &mut unjudged);
     Ok(FixtureFindings { hits, unjudged })
 }
 

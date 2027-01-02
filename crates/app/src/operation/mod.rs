@@ -429,8 +429,8 @@ pub use post_hold::{hold_inputs, post_hold, status_word, HoldInputs, PostHold};
 pub use first_traverse_live::{cache_revision as display_revision, effective_warnings as first_traverse_effective_warnings, entity_warnings as first_traverse_entity_warnings, entity_warnings_cached as first_traverse_entity_warnings_cached, post_warnings as first_traverse_post_warnings, post_warning, finding_of};
 pub use first_traverse_script_cache::script_digest_computes;
 mod first_traverse_posed;
-pub(crate) use first_traverse_posed::turns_work;
-mod first_traverse_table; mod tilted_retract; pub(crate) use tilted_retract::reads_way_up; // #9847
+pub(crate) use first_traverse_posed::{declares_first as declares_rotaries_first, turns_work};
+mod first_traverse_table; mod tilted_retract; pub(crate) use tilted_retract::{ALONG_ITSELF, cutter_of as tilted_retract_cutter, reads_way_up}; // #9847, #10521
 mod first_traverse_turning; mod first_traverse_turning_stock; // #9950, #10155
 mod first_traverse_head;
 mod nose_in_stock; mod nose_in_stock_field; mod nose_in_stock_job; pub mod nose_in_stock_memo; pub use nose_in_stock::not_judged as nose_not_judged; // #10179

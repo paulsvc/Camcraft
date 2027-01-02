@@ -38,8 +38,12 @@ before #9901 does not refuse. The tests use such a script.
 
 **The reading by the joints stays beside it.** The gate knows that a script does
 not call the solver. It does not know which letters the script writes. A script
-of a user can write the B of the letters, and then the table does turn. So this
-change only adds findings, and nothing that `main` holds is released.
+of a user can write the B of the letters, and then the table does turn. On the path, this change only adds findings. On the way out past A 90 it releases
+jobs. In the audit of #10326 (5,000 random jobs), 195 jobs that `main` holds
+post with #10326. `main` held all 195 for a wrong reason: it read the way out
+down into the machine table. 194 have no strike (193 proved clear by 0.5 mm or
+more, one passes at 0.06 mm). One, job 2816, strikes the clamp on the way down
+to the first point, which neither tree read before #10521.
 
 **A pose off the YZ plane** keeps the reading by the joints only. A post that
 writes A alone refuses it by name, so there is no program with a table that stands.
@@ -61,7 +65,8 @@ shares no code with the laws. It has its own geometry. The same seeds ran on `ma
 | clear by 0.5 mm or more, and held | 714 | 733 |
 | nearer than that: not judged | 64 | 64 |
 
-No job that `main` holds is released.
+None of these 3,600 jobs that `main` holds is released. This is not true in
+general (the 195 jobs above).
 
 **Which right jobs are held now.** 19 of the 1,595, 15 on a feed and 4 on a
 rapid, all with a script that is not shipped. On 4 of them the clamp is at a half

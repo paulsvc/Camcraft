@@ -280,7 +280,7 @@ pub fn post_warnings(
     script: Option<&str>,
 ) -> Vec<PostWarning> {
     let m = merged(world, op_name, op, path, cached, script);
-    m.warnings
+    let mut out: Vec<PostWarning> = m.warnings
         .iter()
         .filter(|w| w.blocks_post())
         .map(|w| match &m.held {
@@ -295,7 +295,13 @@ pub fn post_warnings(
                 _ => post_warning(op_name, super::blocks_unread::text(world, op_name, op, w).map_or_else(|| format!("{op_name}: {w}{}{}", super::plunge_text::plunge_named(w, op, path), super::tap_core::way_round(world, w, (op_name, op), path)), |t| format!("{op_name}: {t}")), w), // #9377
             },
         })
-        .collect()
+        .collect();
+    // #10521: the way straight down to the first point beside a standing B table,
+    // emitted alongside `tilted_retract` with the struck fixture name(s).
+    if let Some((text, w)) = crate::posting::standing_way_down::finding_for(world, op_name, op, path, script) {
+        out.push(post_warning(op_name, text, &w));
+    }
+    out
 }
 
 /// The post warning `text` of operation `op_name` with the data of its
