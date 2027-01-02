@@ -78,7 +78,7 @@ fn link_at_depth_allows_or_refuses_second_dive_by_stock_footprint() {
     // Stock ends at x = 30.0, so at e = (35.0, 15.0) the 4 mm disc [31, 39] is clear in air.
     let in_air = make_motion(Some(rect(0.0, 0.0, 30.0, 30.0)));
     let mut b_air = PathBuilder::new(Point3::new(d.x, d.y, -4.0));
-    link_at_depth(&mut b_air, &cen, &passes, d, e, -4.0, 0.0, &in_air);
+    assert!(!link_at_depth(&mut b_air, &cen, &passes, d, e, -4.0, 0.0, &in_air), "second dive did not cut a planar link (#10480)");
     assert!(
         !b_air.notes().iter().any(|n| n.starts_with(CENTER_CUT_REFUSAL)),
         "second dive in air past stock must not refuse: {:?}",

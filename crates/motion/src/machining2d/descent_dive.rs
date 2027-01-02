@@ -16,7 +16,7 @@ use crate::geometry::Point3;
 
 use super::axial_entry::rapid_to_feed_start;
 use super::descent::{Cuts, Descent, Lvl, helix_link_arc, helix_parts, make_helix, no_angle_ramp, plan_arm, push, ramp_fallback};
-use super::descent_pass_room::{along_pass, links_to};
+use super::descent_pass_room::{along_pass, links_to, radial_dive};
 use super::levels::{Cert, Motion};
 
 /// The axial feed down onto `(xy, z)` from where the tool stands over
@@ -67,14 +67,12 @@ pub(super) fn feed_down_over(
 /// (M11.3 D); else hop, traverse and dive again - the second dive M11.3
 /// names, never silent. Returns the dive point when a link was cut.
 pub(super) fn dive_link(b: &mut PathBuilder, l: &Lvl, d: Point2, e: Point2, z: f64, m: &Motion) -> Option<Point2> {
-    if d.x == e.x && d.y == e.y {
-        return None;
-    }
-    link_at_depth(b, l.cen, l.passes, d, e, z, l.mat_top, m);
-    Some(d)
+    if d.x == e.x && d.y == e.y { return None; }
+    link_at_depth(b, l.cen, l.passes, d, e, z, l.mat_top, m).then_some(d)
 }
 
-/// [`dive_link`]'s law for any caller (the contour's bore side).
+/// [`dive_link`]'s law for any caller (the contour's bore side). Returns
+/// `true` when the link was cut at depth, `false` when it lifted to dive again.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn link_at_depth(
     b: &mut PathBuilder,
@@ -85,27 +83,28 @@ pub(super) fn link_at_depth(
     z: f64,
     mat_top: f64,
     m: &Motion,
-) {
+) -> bool {
     if cen.chord_ok(d, e) && !chord_hits_plan(d, e, passes) {
         b.push(MoveKind::Feed, Point3::new(e.x, e.y, z), Some(m.links.approach.lead_feed(m.feed)));
-    } else {
-        // A second dive into solid refuses a tool that is not
-        // centre-cutting, by the one plunge law.
-        let cc = m.links.approach.center_cutting;
-        let over_stock = m.over_stock(e);
-        if over_stock {
-            plunge_law::guard(b, cc, m.tool_r(), e, z, mat_top, "the second dive at the pass start");
-        }
-        b.note(format!(
-            "entry: a second dive at the pass start ({:.3}, {:.3}) - the link from the entry at ({:.3}, {:.3}) \
-             is not proved clear at depth",
-            e.x, e.y, d.x, d.y
-        ));
-        let hop = super::start_plane::motion_hop(m);
-        crate::fed_retract::lift_approach(b, hop, mat_top, hop, &m.links.approach);
-        b.push(MoveKind::Rapid, Point3::new(e.x, e.y, hop), None);
-        feed_down_over(b, e, z, mat_top, m, m.links.approach.plunge(m.plunge_feed), over_stock);
+        return true;
     }
+    // A second dive into solid refuses a tool that is not
+    // centre-cutting, by the one plunge law.
+    let cc = m.links.approach.center_cutting;
+    let over_stock = m.over_stock(e);
+    if over_stock {
+        plunge_law::guard(b, cc, m.tool_r(), e, z, mat_top, "the second dive at the pass start");
+    }
+    b.note(format!(
+        "entry: a second dive at the pass start ({:.3}, {:.3}) - the link from the entry at ({:.3}, {:.3}) \
+         is not proved clear at depth",
+        e.x, e.y, d.x, d.y
+    ));
+    let hop = super::start_plane::motion_hop(m);
+    crate::fed_retract::lift_approach(b, hop, mat_top, hop, &m.links.approach);
+    b.push(MoveKind::Rapid, Point3::new(e.x, e.y, hop), None);
+    feed_down_over(b, e, z, mat_top, m, m.links.approach.plunge(m.plunge_feed), over_stock);
+    false
 }
 
 /// Does the planned descent drop axially into the level's material -
@@ -392,6 +391,7 @@ pub(super) fn dive_point(l: &Lvl, e: Point2, m: &Motion) -> Option<Point2> {
     if disc_clears(l.cen.room(), e, margin) {
         return Some(e);
     }
+    if let Some(q) = radial_dive(l, e, margin, m) { return Some(q); }
     along_pass(l, m)
         .into_iter()
         .find(|&q| disc_clears(l.cen.room(), q, margin) && links_to(l, q, e))

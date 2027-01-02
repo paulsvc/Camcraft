@@ -4,7 +4,7 @@
 //! law. Provenance: our own design notes; no vendor material consulted.
 
 use crate::cl::lattice;
-use crate::entry::chord_hits_plan;
+use crate::entry::{chord_hits_plan, disc_clears};
 use crate::geo2d::Point2;
 
 use super::descent::Lvl;
@@ -53,4 +53,22 @@ pub(super) fn along_pass(l: &Lvl, m: &Motion) -> Vec<Point2> {
 /// certified area, crossing no planned pass (the dive link's own law)?
 pub(super) fn links_to(l: &Lvl, q: Point2, e: Point2) -> bool {
     l.cen.chord_ok(q, e) && !chord_hits_plan(q, e, l.passes)
+}
+
+/// On a one-ring flat Circular exit retry (#10480), place the plunge point
+/// radially inward from `e` toward `center` so the dive link stays on the
+/// start ray and does not cross a radial lead-out on a nearby exit ray.
+pub(super) fn radial_dive(l: &Lvl, e: Point2, margin: f64, m: &Motion) -> Option<Point2> {
+    let disk = m.ring_links.as_ref()?.circular?;
+    if disk.rings != 1 || disk.exit != super::circular::circular_flat::ExitLink::Lift {
+        return None;
+    }
+    let (dx, dy) = (e.x - disk.center.x, e.y - disk.center.y);
+    let rho = dx.hypot(dy);
+    if !(rho.is_finite() && rho > 1e-9) {
+        return None;
+    }
+    let step = (margin * 1.15).min(rho);
+    let q = Point2::new(lattice(e.x - dx / rho * step), lattice(e.y - dy / rho * step));
+    (disc_clears(l.cen.room(), q, margin) && links_to(l, q, e)).then_some(q)
 }

@@ -277,7 +277,13 @@ pub(in super::super) fn plan_helix(
                 helix_lo.max(0.0)
             };
             if lo <= hi {
-                let target = rho - (0.5 * disk.stepover).min(r);
+                // On a one-ring exit retry, keep the S-turn arc tight to the
+                // start ray so it clears a lead-out just behind the start (#10480).
+                let target = if disk.rings == 1 && disk.exit == ExitLink::Lift {
+                    rho - 0.015
+                } else {
+                    rho - (0.5 * disk.stepover).min(r)
+                };
                 let r_in = target.clamp(lo, hi);
                 let p_h = Point2::new(disk.center.x + r_in * ux, disk.center.y + r_in * uy);
                 let c = Point2::new(lattice(p_h.x - r * ux), lattice(p_h.y - r * uy));

@@ -218,16 +218,18 @@ fn outside_first_each_exit_ray_of_two_rings_is_made() {
     }
 }
 
-/// A circle of one ring has little room for a lead-out: some rays are
-/// refused. The words then ask for a shorter one, not for one shorter than a
-/// stepover that it is already shorter than.
+/// A lead-out just under the stepover (1.99 of 2.0) still leaves no room for
+/// the link to the wall ring on some exit rays. The words then ask for a
+/// shorter one, not for one shorter than a stepover that it is already shorter
+/// than. (The old one-ring 0.9 fixture now generates cleanly on every ray,
+/// #10480.)
 #[test]
 fn the_words_of_a_refusal_fit_the_lead_out() {
     let mut refused = 0;
-    let mut p = params(1.5, true);
-    p.links.approach.lead_out = Some(Lead::Perpendicular { length: 0.9 });
+    let mut p = params(7.0, true);
+    p.links.approach.lead_out = Some(Lead::Perpendicular { length: 1.99 });
     for e in 1..64 {
-        match way(&p, 45.0, f64::from(8 * e) * STEP) {
+        match way(&p, 90.0, f64::from(8 * e) * STEP) {
             Ok(t) => assert!(verify_crossed_pairs(&t, 0.01).is_empty(), "{e}"),
             Err(why) => {
                 let why = why.to_string();
