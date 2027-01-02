@@ -43,7 +43,7 @@ use super::sliced_stock::outline_is_exact;
 use super::types::{Mode, VerifyContext, Warning};
 
 use crate::cl::{Move, MoveKind, Toolpath};
-use crate::geo2d::Point2;
+use crate::geo2d::{Point2, Region};
 use crate::geometry::Point3;
 use crate::stock_sim::Columns;
 
@@ -166,31 +166,42 @@ impl Piece {
     }
 }
 
-/// Whether `pieces` go one way along one line, with each joint within `off` of it in plan and in height.
-/// Coordinates with three decimals are never in line to the last digit.
-fn in_line(pieces: &[Piece], off: f64) -> bool {
-    let (Some(first), Some(last)) = (pieces.first(), pieces.last()) else { return false };
-    let run = (first.run.0, last.run.1);
+/// How far (mm) from the chord of `pieces` they can be in plan and height, going one way.
+fn line_off(pieces: &[Piece], max_off: f64) -> Option<f64> {
+    let run = (pieces.first()?.run.0, pieces.last()?.run.1);
     let (dx, dy) = (run.1.x - run.0.x, run.1.y - run.0.y);
-    pieces.iter().all(|p| {
-        let (q, ahead) = (p.run.1, (p.run.1.x - p.run.0.x) * dx + (p.run.1.y - p.run.0.y) * dy);
-        let on = place(&run, nearest(&run, flat(&q)).0);
-        ahead > 0.0 && (on.x - q.x).hypot(on.y - q.y) <= off && (on.z - q.z).abs() <= off
-    })
+    let (mut dev, mut gap) = (0.0_f64, 0.0_f64);
+    for (k, p) in pieces.iter().enumerate() {
+        if (p.run.1.x - p.run.0.x) * dx + (p.run.1.y - p.run.0.y) * dy <= 0.0 { return None; }
+        for q in [p.run.0, p.run.1] {
+            let on = place(&run, nearest(&run, flat(&q)).0);
+            dev = dev.max((on.x - q.x).hypot(on.y - q.y)).max((on.z - q.z).abs());
+        }
+        if let Some(prev) = k.checked_sub(1).and_then(|j| pieces.get(j)) {
+            let (a, b) = (prev.run.1, p.run.0);
+            gap = gap.max((a.x - b.x).hypot(a.y - b.y)).max((a.z - b.z).abs());
+        }
+        if !(dev + gap).is_finite() || dev + gap > max_off { return None; }
+    }
+    Some(dev + gap)
 }
 
-/// The lines that two or more of `pieces` make ([`in_line`]).
-fn lines(pieces: &[Piece], off: f64) -> Vec<Piece> {
+/// The lines of two or more of `pieces` ([`line_off`]), each with its true largest distance; parts cut at `LONGEST`
+/// overlap by half so a rapid over the seam is covered.
+fn lines(pieces: &[Piece], max_off: f64) -> Vec<Piece> {
+    let goes_on = |i: usize| pieces.get(i).zip(pieces.get(i + 1)).is_some_and(|(a, b)| a.goes_on(b));
     let (mut out, mut from) = (Vec::new(), 0);
-    for to in 1..=pieces.len() {
-        let on = pieces.get(to - 1).zip(pieces.get(to)).is_some_and(|(last, next)| last.goes_on(next));
-        if on && to - from < LONGEST && pieces.get(from..=to).is_some_and(|all| in_line(all, off)) {
-            continue;
+    while from < pieces.len() {
+        let (mut to, mut best) = (from + 1, None);
+        while to < pieces.len() && to - from < LONGEST && goes_on(to - 1) {
+            let Some(d) = pieces.get(from..=to).and_then(|all| line_off(all, max_off)) else { break };
+            (best, to) = (Some((to + 1, d)), to + 1);
         }
-        if let Some([first, .., last]) = pieces.get(from..to) {
-            out.push(Piece { run: (first.run.0, last.run.1), at: last.at, sag: 0.0, upright: true, line: Some(off) });
+        let Some((end, d)) = best else { from = to; continue };
+        if let Some([first, .., last]) = pieces.get(from..end) {
+            out.push(Piece { run: (first.run.0, last.run.1), at: last.at, sag: 0.0, upright: true, line: Some(d) });
         }
-        from = to;
+        from = if end - from == LONGEST && goes_on(end - 1) { from + LONGEST / 2 } else { end };
     }
     out
 }
@@ -228,6 +239,7 @@ impl Ahead<'_, '_> {
 pub(super) struct Peaks<'r, 'c, 'a> {
     rest: &'r Rest<'c, 'a>,
     end: Round,
+    outline: Option<&'a Region>,
     bar: Option<RoundBar>,
     pieces: Vec<Piece>,
     index: CutIndex,
@@ -246,8 +258,8 @@ impl<'r, 'c, 'a> Peaks<'r, 'c, 'a> {
         let cx: &VerifyContext = rest.cx();
         let end = Round::of(cutter)?;
         // With no stock the outline is that of the part, and its highest point says nothing of the place beside a boss.
-        let facets = cx.stock_facets.filter(|f| !f.is_empty());
-        let known = cx.cap_solids.is_empty() && (cx.round_bar.is_some() || facets.map_or(cx.stock.is_some(), outline_is_exact));
+        let (facets, outline) = (cx.stock_facets.filter(|f| !f.is_empty()), cx.stock.or(cx.stock_outline));
+        let known = cx.cap_solids.is_empty() && (cx.round_bar.is_some() || (outline.is_some() && facets.is_none_or(outline_is_exact)));
         // The context has the higher top of the part and the stock. The stock is not over its own facets.
         let own = facets.filter(|_| cx.round_bar.is_none()).into_iter().flatten().flat_map(|t| [t.a.z, t.b.z, t.c.z]).reduce(f64::max);
         let top = own.map_or(cx.stock_top_z, |z| z.min(cx.stock_top_z));
@@ -266,7 +278,7 @@ impl<'r, 'c, 'a> Peaks<'r, 'c, 'a> {
         let cuts: Vec<Cut> = pieces.iter().map(as_cut).collect();
         // The index files each piece for the widest reach that is asked of it.
         let index = CutIndex::new(&cuts, end.radius + 2.0 * tol + 1e-9);
-        Some(Self { rest, end, bar: cx.round_bar, pieces, index, top, tol })
+        Some(Self { rest, end, outline, bar: cx.round_bar, pieces, index, top, tol })
     }
 
     /// The top of the stock over `q`, where metal is certain.
@@ -274,7 +286,7 @@ impl<'r, 'c, 'a> Peaks<'r, 'c, 'a> {
         let top = ahead.map_or(self.top, |a| a.stands_at(q).min(self.top));
         match self.bar {
             Some(bar) => bar.top_at(q).map(|z| z.min(top)),
-            None => self.rest.in_stock(q).then_some(top),
+            None => self.outline.is_some_and(|s| s.contains(q)).then_some(top),
         }
     }
 
@@ -283,7 +295,7 @@ impl<'r, 'c, 'a> Peaks<'r, 'c, 'a> {
         let top = ahead.map_or(self.top, |a| a.highest(q, hd).min(self.top));
         match self.bar {
             Some(bar) => bar.top_near(q, hd).map(|z| z.min(top)),
-            None => (!walls.is_empty() || self.rest.in_stock(q)).then_some(top),
+            None => (!walls.is_empty() || self.outline.is_some_and(|s| s.contains(q))).then_some(top),
         }
     }
 
@@ -340,8 +352,7 @@ impl<'r, 'c, 'a> Peaks<'r, 'c, 'a> {
         let half = 0.5 * (a.x - b.x).abs().max((a.y - b.y).abs()) + d;
         let limit = max_squares((b.x - a.x).hypot(b.y - a.y));
         let min_half = cx.gouge_tol.max(MIN_HALF).min(d * 0.25);
-        let edges = cx.stock.unwrap_or(cx.region).loops().iter().flat_map(|l| l.points().iter().copied().zip(l.points().iter().copied().cycle().skip(1)));
-        let walls: Vec<Wall> = if self.bar.is_some() { Vec::new() } else { edges.collect() };
+        let walls: Vec<Wall> = self.outline.filter(|_| self.bar.is_none()).into_iter().flat_map(|s| s.loops()).flat_map(|l| l.points().iter().copied().zip(l.points().iter().copied().cycle().skip(1))).collect();
         let mut squares = 0_usize;
         let mut stack = vec![(Point2::new(0.5 * (a.x + b.x), 0.5 * (a.y + b.y)), half, near, walls)];
         while let Some((q, half, near, walls)) = stack.pop() {

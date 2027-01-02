@@ -114,8 +114,9 @@ pub struct VerifyContext<'a> {
     pub stock: Option<&'a Region>,
     /// The footprint of the stock where `stock` is `None` and `region` may
     /// be less than it: a Slot off the stock has its own channel for a
-    /// region, and material stands beside it (#9000). Law (c5) alone reads
-    /// it ([`super::wide_reach`]); `None` leaves `region` in its place.
+    /// region, and material stands beside it (#9000). Law (c5)
+    /// ([`super::wide_reach`]), [`super::round_stock`] and [`super::peak`]
+    /// read it; `None` leaves `region` in its place.
     pub stock_outline: Option<&'a Region>,
     /// The mesh a model-driven op cuts to (M2.1's 3-D pocket): the cut
     /// target changes with depth, so the static region cannot be the

@@ -7,7 +7,8 @@
 
 use super::sideways_rapids::{at, rect};
 use camcraft_sim::cl::{Move, MoveKind, Toolpath};
-use camcraft_sim::geo2d::Region;
+use camcraft_sim::geo2d::{Loop, Point2, Region};
+use camcraft_sim::geometry::{Point3, cube};
 use camcraft_sim::stock_sim::{Columns, Dexel};
 use camcraft_sim::verify::{Cutter, Mode, ToolGeom, VerifyContext, Warning, verify, verify_bodies_with_prior};
 
@@ -103,17 +104,112 @@ fn a_rapid_back_along_a_line_of_many_short_pieces_is_clear() {
     }
 }
 
-/// On a sloped line of many short pieces the search can still come to its limit. Then the rapid is held, and the text
-/// says that it was not judged.
+/// On a sloped rapid over two cuts meeting at a joint the search still comes to its limit (each piece alone does not
+/// cover the whole rapid). Then the rapid is held, and the text says that it was not judged.
 #[test]
 fn a_search_that_comes_to_no_end_holds_with_its_own_text() {
+    let (stock, tool) = (rect(30.0), tool(10.0));
+    let cx = context(&stock, &tool, 10.0, 20.0);
+    let moves = [
+        feed((-10.0, 0.0, 10.20), (0.0, 0.0, 10.00)),
+        feed((0.0, 0.0, 10.00), (10.0, 0.0, 10.00)),
+        rapid((2.0, 0.0, 10.00), (-2.0, 0.0, 10.04)),
+    ];
+    let w = finding(&moves, &cx).expect("a finding");
+    assert_eq!(w, Warning::RapidNotJudged { at: 2 });
+    assert!(w.blocks_post() && w.to_string().contains("was not judged"), "{w}");
+}
+
+/// #10484 (case A, beside): an exact level line of 500 short pieces with a rapid 0.010 mm beside it is clear; 0.06 mm
+/// beside it still goes into stock.
+#[test]
+fn a_rapid_ten_microns_beside_an_exact_line_of_short_pieces_is_clear() {
+    let (stock, tool) = (rect(200.0), tool(10.0));
+    let cx = context(&stock, &tool, 10.0, 30.0);
+    let mut moves = short_pieces(100.0, 0.0, 500, |_| 15.0);
+    moves.push(rapid((90.0, 0.010, 15.0), (-90.0, 0.010, 15.0)));
+    assert_eq!(finding(&moves, &cx), None, "A, beside: 0.010 mm beside exact 500-piece line");
+    if let Some(m) = moves.last_mut() {
+        (m.from.y, m.to.y) = (0.060, 0.060);
+    }
+    assert_eq!(finding(&moves, &cx), Some(Warning::RapidInStock { at: moves.len() - 1 }), "0.060 mm beside the line");
+}
+
+/// #10484 (case B): a sloped line of 332 short pieces has a seam at piece 256; overlapping chunks cover the rapid over it.
+#[test]
+fn a_rapid_over_the_seam_of_a_sloped_line_of_short_pieces_is_clear() {
     let (stock, tool) = (rect(30.0), tool(5.0));
     let cx = context(&stock, &tool, 5.0, 20.0);
     let mut moves = short_pieces(25.0, 45.0, 332, |k| ((10.051 - 0.596 * f64::from(k) / 332.0) * 1000.0).round() / 1000.0);
     moves.push(rapid((8.332, 8.332, 9.613), (11.496, 11.496, 9.559)));
-    let w = finding(&moves, &cx).expect("a finding");
-    assert_eq!(w, Warning::RapidNotJudged { at: moves.len() - 1 });
-    assert!(w.blocks_post() && w.to_string().contains("was not judged"), "{w}");
+    assert_eq!(finding(&moves, &cx), None, "B: sloped 332-piece line across the 256-piece seam");
+}
+
+fn box_region(dx: f64, dy: f64) -> Region {
+    let (hx, hy) = (0.5 * dx, 0.5 * dy);
+    let l = Loop::new(vec![Point2::new(-hx, -hy), Point2::new(hx, -hy), Point2::new(hx, hy), Point2::new(-hx, hy)]).expect("loop");
+    Region::new(vec![l]).expect("region")
+}
+
+fn disk_region(cx: f64, cy: f64, r: f64) -> Region {
+    let n = 64_usize;
+    let pts = (0..n)
+        .map(|k| {
+            let a = std::f64::consts::TAU * (k as f64) / (n as f64);
+            Point2::new(cx + r * a.cos(), cy + r * a.sin())
+        })
+        .collect();
+    Region::new(vec![Loop::new(pts).expect("loop")]).expect("disk")
+}
+
+fn ring_moves(cx: f64, cy: f64, r: f64, z: f64) -> Vec<Move> {
+    let n = 48_usize;
+    let pt = |k: usize| {
+        let a = std::f64::consts::TAU * (k as f64) / (n as f64);
+        (cx + r * a.cos(), cy + r * a.sin(), z)
+    };
+    (0..n).map(|k| feed(pt(k), pt(k + 1))).collect()
+}
+
+/// #10484 (comments 1 & 2): a Circular pocket cutting a notch over the edge of a box sets `region` to the authored disk
+/// and `stock_outline` to the box (`stock: None`). A rapid crossing the round end's peak in open air beside the box is
+/// clear; the same cut moved inside the box still holds.
+#[test]
+fn a_rapid_in_air_beside_the_stock_is_clear() {
+    for (name, (dx, dy, dz), (ox, oy), disk_r, tool_r, (cut_r, cut_z, retract_z), inside) in [
+        ("60x60x10 D10 R5", (60.0, 60.0, 10.0), (39.0, 0.0), 12.0, 5.0, (3.0, 7.0, 7.2), (10.0, 0.0)),
+        ("58.512x76.967x14.553 D16 R8", (58.512, 76.967, 14.553), (-13.494, -41.741), 16.456, 8.0, (5.0, 11.0, 12.176), (0.0, 0.0)),
+    ] {
+        let box_reg = box_region(dx, dy);
+        let box_mesh = cube(Point3::new(-0.5 * dx, -0.5 * dy, 0.0), Point3::new(0.5 * dx, 0.5 * dy, dz));
+        let tool = tool(tool_r);
+        let cutter = Some(Cutter { corner_r: tool_r, ..Cutter::flat(&tool) });
+        for (label, (cx, cy), expected_hit) in [("outside air", (ox, oy), false), ("inside stock", inside, true)] {
+            let disk = disk_region(cx, cy, disk_r);
+            let cx_v = VerifyContext {
+                region: &disk,
+                stock: None,
+                stock_outline: Some(&box_reg),
+                stock_facets: Some(&box_mesh.facets),
+                tool: &tool,
+                cutter,
+                mode: Mode::Area,
+                stock_top_z: dz,
+                clearance_z: dz + 20.0,
+                gouge_tol: 0.01,
+                z_tol: 1e-6,
+                ..Default::default()
+            };
+            let mut moves = ring_moves(cx, cy, cut_r, cut_z);
+            moves.push(rapid((cx, cy - cut_r, retract_z), (cx, cy + cut_r, retract_z)));
+            let got = finding(&moves, &cx_v);
+            if expected_hit {
+                assert_eq!(got, Some(Warning::RapidInStock { at: moves.len() - 1 }), "{name} ({label})");
+            } else {
+                assert_eq!(got, None, "{name} ({label})");
+            }
+        }
+    }
 }
 
 /// Passes of a ball of 10 mm at `z`, 6 mm apart: each leaves a peak of 1 mm to the next one. The last move goes over
