@@ -369,6 +369,22 @@ impl Field {
         self.m.iter().fold((f64::INFINITY, 0.0), |(lo, hi), &m| (m.min(lo), m.max(hi)))
     }
 
+    /// The standing and part radii for cell `(iv, col)` (`m[k]`, `p[k]`).
+    pub(super) fn cell_mp(&self, iv: usize, col: usize) -> (f64, f64) {
+        let k = iv * self.nth + col;
+        (self.m[k], self.p[k])
+    }
+
+    /// Lower the standing radius of cell `(iv, col)` to `rho`.
+    pub(super) fn set_cell_m(&mut self, iv: usize, col: usize, rho: f64) {
+        self.m[iv * self.nth + col] = rho;
+    }
+
+    /// The station row range and azimuth step for prior-cut slab carving (#9989).
+    pub(super) fn slab_grid(&self) -> (f64, f64, usize, f64, usize) {
+        (self.v0, self.dv, self.nv, self.dth, self.nth)
+    }
+
     /// The first and the last station.
     #[cfg(test)]
     pub(super) fn ends(&self) -> (f64, f64) {

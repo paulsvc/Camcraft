@@ -191,3 +191,32 @@ fn blended_post_does_not_credit_rough_for_finish_shank_check() {
     let _ = std::fs::remove_file(&out);
     assert!(err.contains("shank check reads the cuts of earlier operations"), "{err}");
 }
+
+#[test]
+fn rough_in_another_setup_is_not_credited_for_finish_shank_check() {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, LoadMachine::builtin(&world, "Haas VF-2 + HRT210").expect("machine"));
+    h.execute(&world, SelectPost::new(&world, PostRef::Named("Haas".into())).expect("post"));
+    h.execute(&world, ImportModel::from_mesh("part", job2_mesh()));
+    h.execute(&world, CreateSetup::new(&world, Some("S1"), None).expect("s1"));
+    let at = Location { pos: Point3::new(-3.6596, 0.0, 0.0), rot: quat_from_axis_angle(1, std::f64::consts::FRAC_PI_2) };
+    h.execute(&world, SetStock::new(&world, StockShape::Cylinder { diameter: 21.828, height: 2.0 * 3.6596 }, at).expect("stock"));
+    h.execute(&world, SetSetupWcsFromPivot::new(&world, "S1", Some([0.0; 3])).expect("pivot s1"));
+    let mut add_r = AddTool::new(&world, "rough_ball", ball_tool(20.0)).expect("rough tool");
+    add_r.clamp_to_spindle(&world);
+    h.execute(&world, add_r);
+    h.execute(&world, CreateOperation::new(&world, "ROUGH", "rough_ball", SrcRef::Entity("part".into()), job2_params(0.4, 1.0)).expect("create rough"));
+    h.execute(&world, GenerateOperation::new(&world, "ROUGH").expect("gen rough"));
+
+    // Create a second setup S2 holding FINISH: S1's rough must NOT be credited (kills M3).
+    h.execute(&world, CreateSetup::new(&world, Some("S2"), None).expect("s2"));
+    h.execute(&world, SetStock::new(&world, StockShape::Cylinder { diameter: 21.828, height: 2.0 * 3.6596 }, at).expect("stock s2"));
+    h.execute(&world, SetSetupWcsFromPivot::new(&world, "S2", Some([0.0; 3])).expect("pivot s2"));
+    let mut add_f = AddTool::new(&world, "finish_ball", ball_tool(3.18)).expect("finish tool");
+    add_f.clamp_to_spindle(&world);
+    h.execute(&world, add_f);
+    h.execute(&world, CreateOperation::new(&world, "FINISH", "finish_ball", SrcRef::Entity("part".into()), job2_params(0.1, 1.0)).expect("create finish"));
+    h.execute(&world, GenerateOperation::new(&world, "FINISH").expect("gen finish"));
+    assert_eq!(shank_hits_of(&world, "FINISH").len(), 15, "rough in another setup must not be credited");
+}

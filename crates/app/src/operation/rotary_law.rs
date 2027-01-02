@@ -77,6 +77,10 @@ pub(super) fn law_of(tolerance: f64, excess: f64) -> verify::RotaryLaw {
     }
 }
 
+/// Safety margin subtracted from each credited earlier cutter (#9989):
+/// matches `rotary_ladder_carve::SURE` (`3.0 * ARC_FIT_TOL`, 0.03 mm).
+const PRIOR_MARGIN: f64 = 3.0 * camcraft_motion::machining2d::ARC_FIT_TOL;
+
 /// Append the radial field law's warnings to `warns` (deduped). The
 /// axis is the job's own resolution (`fixture::rotary_axis_of`, the
 /// stated line judged or the fit): the very line the generator turned
@@ -90,12 +94,8 @@ pub(super) fn law_of(tolerance: f64, excess: f64) -> verify::RotaryLaw {
 /// (`Material::excess`): each allowance shrinks by it while a positive
 /// one is left - past that the program gate refuses the operation
 /// (`fidelity_law::floor_of`), and the law reads untightened.
-/// Safety margin subtracted from each credited earlier cutter (#9989):
-/// matches `rotary_ladder_carve::SURE` (`3.0 * ARC_FIT_TOL`, 0.03 mm).
-const PRIOR_MARGIN: f64 = 3.0 * camcraft_motion::machining2d::ARC_FIT_TOL;
-
-/// Append the radial field law's warnings to `warns` (deduped), carving no
-/// earlier operations.
+///
+/// No earlier operations are carved here.
 #[cfg(test)]
 pub(super) fn rotary_into(
     warns: &mut Vec<Warning>,
